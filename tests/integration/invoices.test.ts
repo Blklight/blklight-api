@@ -133,6 +133,7 @@ afterAll(async () => {
 describe('invoices API', () => {
   it('requires a session for private routes', async () => {
     expect((await call(null, 'GET', '/api/v1/invoices?owner=me')).status).toBe(401);
+    expect((await call(alice, 'GET', '/api/v1/invoices/rates?base=XYZ')).status).toBe(400);
   });
 
   it('numbers per owner and hides other owners (404, not 403)', async () => {

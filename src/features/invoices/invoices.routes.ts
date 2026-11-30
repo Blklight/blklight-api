@@ -13,8 +13,10 @@ import {
   listInvoicesQuerySchema,
   ownerQuerySchema,
   paymentSchema,
+  ratesQuerySchema,
   statusSchema,
 } from './invoices.zod';
+import { getRates } from './invoices.rates';
 
 const TAGS = ['invoices'];
 const AUTH = [{ bearerAuth: [] }];
@@ -127,6 +129,15 @@ export default async function invoiceRoutes(app: FastifyInstance) {
       const q = listInvoicesQuerySchema.parse(request.query);
       ok(reply, await service.listInvoices(await me(request), q.owner as OwnerKey, q.filter), 'Invoices retrieved');
     });
+
+    app.get('/invoices/rates', {
+      schema: {
+        summary: 'Daily ECB exchange rates for a base currency (null when unavailable)',
+        tags: TAGS,
+        security: AUTH,
+        querystring: toJsonSchema(ratesQuerySchema),
+      },
+    }, async (request, reply) => ok(reply, await getRates(ratesQuerySchema.parse(request.query).base), 'Rates retrieved'));
 
     app.get('/invoices/stats', {
       schema: { summary: 'Receivable, overdue and received totals per currency', tags: TAGS, security: AUTH, querystring: toJsonSchema(ownerQuerySchema) },

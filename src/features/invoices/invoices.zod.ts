@@ -66,6 +66,7 @@ export const listInvoicesQuerySchema = z.object({
 });
 
 export const ownerQuerySchema = z.object({ owner: ownerKeySchema });
+export const ratesQuerySchema = z.object({ base: currency });
 
 export const clientSchema = z.object({
   name: z.string().trim().min(1).max(120),
