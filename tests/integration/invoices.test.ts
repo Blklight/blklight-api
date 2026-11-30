@@ -27,6 +27,7 @@ import { createUser } from '../../src/features/auth/auth.service';
 import { profiles } from '../../src/features/profiles/profiles.schema';
 import { documentTypes } from '../../src/features/documents/documents.schema';
 import { createOrganization, inviteMember, decideMembership } from '../../src/features/organizations/organizations.service';
+import { platformApps, userApps } from '../../src/features/platform-apps/platform-apps.schema';
 import { purgeRows } from './helpers/purge';
 
 const sql = postgres(SQL_URL, { max: 1 });
@@ -104,6 +105,13 @@ async function sentQuote(account: Account, owner = 'me', patch: Record<string, u
 let alice: Account;
 let bob: Account;
 let carol: Account;
+let dave: Account;
+
+/** Same effect as an accepted beta invite + activation, without the admin routes. */
+async function activateInvoices(account: Account) {
+  const [app] = await db.select().from(platformApps).where(eq(platformApps.slug, 'invoices')).limit(1);
+  await db.insert(userApps).values({ id: createId(), profileId: account.profileId, appId: app!.id });
+}
 let orgId = '';
 
 beforeAll(async () => {
@@ -116,6 +124,8 @@ beforeAll(async () => {
   alice = await createAccount('alice');
   bob = await createAccount('bob');
   carol = await createAccount('carol');
+  dave = await createAccount('dave');
+  for (const a of [alice, bob, carol]) await activateInvoices(a);
   // Alice owns the organization; Bob is an accepted member; Carol is outside.
   const org = await createOrganization(alice.profileId, { name: `${PREFIX}org`, orgname: `i${RUN_ID}`.slice(0, 30), isPrivate: true });
   orgId = org.id;
@@ -131,6 +141,12 @@ afterAll(async () => {
 });
 
 describe('invoices API', () => {
+  it('requires the app to be active, but never for the public link', async () => {
+    const res = await call(dave, 'GET', '/api/v1/invoices?owner=me');
+    expect(res.status).toBe(403);
+    expect(res.code).toBe('APP_NOT_ACTIVE');
+  });
+
   it('requires a session for private routes', async () => {
     expect((await call(null, 'GET', '/api/v1/invoices?owner=me')).status).toBe(401);
     expect((await call(alice, 'GET', '/api/v1/invoices/rates?base=XYZ')).status).toBe(400);

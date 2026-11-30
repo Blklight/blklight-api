@@ -3,7 +3,7 @@ import { eq, and } from 'drizzle-orm';
 import { db } from '../../db/index';
 import { platformApps, userApps, appInvites, NewUserApp } from './platform-apps.schema';
 import { profiles } from '../profiles/profiles.schema';
-import { NotFoundError, ConflictError, ValidationError } from '../../utils/errors';
+import { AppError, NotFoundError, ConflictError, ValidationError } from '../../utils/errors';
 
 export async function listApps() {
   return db
@@ -252,3 +252,17 @@ export async function listInvites(appId: string) {
 export type ListAppsResult = Awaited<ReturnType<typeof listApps>>;
 export type ListAllAppsResult = Awaited<ReturnType<typeof listAllApps>>;
 export type GetUserAppsResult = Awaited<ReturnType<typeof getUserApps>>;
+
+/**
+ * Gate for app-backed features: the caller must have activated `slug`.
+ * 403 APP_NOT_ACTIVE lets the front point the user to the apps page.
+ */
+export async function requireAppActive(profileId: string, slug: string): Promise<void> {
+  const [row] = await db
+    .select({ id: userApps.id })
+    .from(userApps)
+    .innerJoin(platformApps, eq(userApps.appId, platformApps.id))
+    .where(and(eq(userApps.profileId, profileId), eq(platformApps.slug, slug), eq(platformApps.isActive, true)))
+    .limit(1);
+  if (!row) throw new AppError('APP_NOT_ACTIVE', `App "${slug}" is not active`, 403);
+}

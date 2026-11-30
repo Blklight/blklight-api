@@ -17,6 +17,7 @@ import {
   statusSchema,
 } from './invoices.zod';
 import { getRates } from './invoices.rates';
+import { requireAppActive } from '../platform-apps/platform-apps.service';
 
 const TAGS = ['invoices'];
 const AUTH = [{ bearerAuth: [] }];
@@ -66,6 +67,10 @@ export default async function invoiceRoutes(app: FastifyInstance) {
   await app.register(async function protectedInvoices(app: FastifyInstance) {
     app.addHook('preHandler', async (request, reply) => {
       await app.authenticate(request, reply);
+      // authenticate answers 401 without throwing; stop there.
+      if (reply.sent) return;
+      // The public link above is never gated: the client has no account.
+      await requireAppActive(await me(request), 'invoices');
     });
 
     // ── Brand ──

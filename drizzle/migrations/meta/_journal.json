@@ -176,6 +176,13 @@
       "when": 1796046808956,
       "tag": "0028_spicy_inertia",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796047348023,
+      "tag": "0029_invoices_app",
+      "breakpoints": true
     }
   ]
 }
