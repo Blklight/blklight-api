@@ -4,6 +4,7 @@ import { db } from '../../db/index';
 import {
   books,
   bookChapters,
+  bookSections,
   bookCategory,
   bookTags,
   bookProgress,
@@ -11,7 +12,7 @@ import {
   BookProgress,
 } from './books.schema';
 import { profiles } from '../profiles/profiles.schema';
-import { documents } from '../documents/documents.schema';
+import { documents, documentTypes } from '../documents/documents.schema';
 import { categories } from '../categories/categories.schema';
 import { tags as tagsTable } from '../tags/tags.schema';
 import { users } from '../auth/auth.schema';
@@ -190,11 +191,13 @@ export interface BookFull {
   coverImageUrl: string | null;
   slug: string;
   status: string;
+  code: string | null;
   author: {
     username: string;
     displayName: string | null;
     avatarUrl: string | null;
   };
+  sections: { id: string; title: string; color: string | null; position: number }[];
   category: { id: string; name: string; slug: string } | null;
   tags: { id: string; name: string; slug: string }[];
   toc: unknown;
@@ -204,11 +207,20 @@ export interface BookFull {
     position: number;
     introText: string | null;
     outroText: string | null;
+    sectionId: string | null;
     document: {
       id: string;
       title: string;
       abstract: string | null;
       slug: string;
+      typeName: string;
+      publishedAt: Date | null;
+      author: {
+        username: string;
+        displayName: string | null;
+        avatarUrl: string | null;
+      };
+      authorship: Authorship | null;
     };
     progress?: {
       isRead: boolean;
@@ -240,6 +252,7 @@ export async function getPublicBook(username: string, slug: string, profileId: s
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
       authorship: books.authorship,
+      code: books.code,
       toc: books.toc,
     })
     .from(books)
@@ -276,15 +289,42 @@ export async function getPublicBook(username: string, slug: string, profileId: s
       position: bookChapters.position,
       introText: bookChapters.introText,
       outroText: bookChapters.outroText,
+      sectionId: bookChapters.sectionId,
       documentId: documents.id,
       documentTitle: documents.title,
       documentAbstract: documents.abstract,
       documentSlug: documents.slug,
+      documentType: documentTypes.name,
+      documentPublishedAt: documents.publishedAt,
+      documentAuthorship: documents.authorship,
+      authorUsername: profiles.username,
+      authorDisplayName: profiles.displayName,
+      authorAvatarUrl: profiles.avatarUrl,
     })
     .from(bookChapters)
     .innerJoin(documents, eq(bookChapters.documentId, documents.id))
-    .where(eq(bookChapters.bookId, book.id))
+    .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
+    .innerJoin(profiles, eq(documents.authorId, profiles.id))
+    // A chapter whose document was unpublished or deleted drops out of the public book.
+    .where(
+      and(
+        eq(bookChapters.bookId, book.id),
+        eq(documents.status, 'published'),
+        isNull(documents.deletedAt)
+      )
+    )
     .orderBy(bookChapters.position);
+
+  const sections = await db
+    .select({
+      id: bookSections.id,
+      title: bookSections.title,
+      color: bookSections.color,
+      position: bookSections.position,
+    })
+    .from(bookSections)
+    .where(eq(bookSections.bookId, book.id))
+    .orderBy(bookSections.position, bookSections.createdAt);
 
   let userProgress: BookProgress | null = null;
   const [bp] = await db
@@ -322,11 +362,13 @@ export async function getPublicBook(username: string, slug: string, profileId: s
     coverImageUrl: book.coverImageUrl,
     slug: book.slug,
     status: book.status,
+    code: book.code,
     author: {
       username: book.username,
       displayName: book.displayName,
       avatarUrl: book.avatarUrl,
     },
+    sections,
     category: cat ?? null,
     tags,
     toc: book.toc,
@@ -336,11 +378,20 @@ export async function getPublicBook(username: string, slug: string, profileId: s
       position: c.position,
       introText: c.introText,
       outroText: c.outroText,
+      sectionId: c.sectionId,
       document: {
         id: c.documentId,
         title: c.documentTitle,
         abstract: c.documentAbstract,
         slug: c.documentSlug,
+        typeName: c.documentType,
+        publishedAt: c.documentPublishedAt,
+        author: {
+          username: c.authorUsername,
+          displayName: c.authorDisplayName,
+          avatarUrl: c.authorAvatarUrl,
+        },
+        authorship: c.documentAuthorship ? stripLegacyUserHash(c.documentAuthorship) : null,
       },
       progress: chapterProgressMap.get(c.id),
     })),
