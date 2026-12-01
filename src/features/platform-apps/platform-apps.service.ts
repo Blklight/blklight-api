@@ -5,11 +5,26 @@ import { platformApps, userApps, appInvites, NewUserApp } from './platform-apps.
 import { profiles } from '../profiles/profiles.schema';
 import { AppError, NotFoundError, ConflictError, ValidationError } from '../../utils/errors';
 
-export async function listApps() {
-  return db
+/**
+ * Active catalog. `canActivate`: open apps for everyone; beta apps only with an
+ * accepted invite for `viewerProfileId` (false when anonymous).
+ */
+export async function listApps(viewerProfileId?: string) {
+  const apps = await db
     .select()
     .from(platformApps)
     .where(eq(platformApps.isActive, true));
+  const invited = viewerProfileId
+    ? new Set(
+        (
+          await db
+            .select({ appId: appInvites.appId })
+            .from(appInvites)
+            .where(and(eq(appInvites.profileId, viewerProfileId), eq(appInvites.status, 'accepted')))
+        ).map((r) => r.appId),
+      )
+    : new Set<string>();
+  return apps.map((a) => ({ ...a, canActivate: a.accessMode === 'open' || invited.has(a.id) }));
 }
 
 export async function listAllApps() {

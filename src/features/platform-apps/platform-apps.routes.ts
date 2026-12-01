@@ -28,6 +28,7 @@ export default async function platformAppsRoutes(app: FastifyInstance) {
                   tagline: { type: ['string', 'null'] },
                   category: { type: ['string', 'null'] },
                   isActive: { type: 'boolean' },
+                  canActivate: { type: 'boolean' },
                   createdAt: { type: 'string' },
                 },
               },
@@ -38,8 +39,16 @@ export default async function platformAppsRoutes(app: FastifyInstance) {
         },
       },
     },
-  }, async (_request: FastifyRequest, reply: FastifyReply) => {
-    const apps = await listApps();
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    // Optional auth: signed-in viewers learn which beta apps they were invited to.
+    let viewerProfileId: string | undefined;
+    try {
+      await request.jwtVerify();
+      viewerProfileId = await resolveProfileIdFromUserId(request.user.userId);
+    } catch {
+      viewerProfileId = undefined;
+    }
+    const apps = await listApps(viewerProfileId);
 
     reply.send({
       data: apps,
