@@ -3,13 +3,28 @@ import { eq, and } from 'drizzle-orm';
 import { db } from '../../db/index';
 import { platformApps, userApps, appInvites, NewUserApp } from './platform-apps.schema';
 import { profiles } from '../profiles/profiles.schema';
-import { NotFoundError, ConflictError, ValidationError } from '../../utils/errors';
+import { AppError, NotFoundError, ConflictError, ValidationError } from '../../utils/errors';
 
-export async function listApps() {
-  return db
+/**
+ * Active catalog. `canActivate`: open apps for everyone; beta apps only with an
+ * accepted invite for `viewerProfileId` (false when anonymous).
+ */
+export async function listApps(viewerProfileId?: string) {
+  const apps = await db
     .select()
     .from(platformApps)
     .where(eq(platformApps.isActive, true));
+  const invited = viewerProfileId
+    ? new Set(
+        (
+          await db
+            .select({ appId: appInvites.appId })
+            .from(appInvites)
+            .where(and(eq(appInvites.profileId, viewerProfileId), eq(appInvites.status, 'accepted')))
+        ).map((r) => r.appId),
+      )
+    : new Set<string>();
+  return apps.map((a) => ({ ...a, canActivate: a.accessMode === 'open' || invited.has(a.id) }));
 }
 
 export async function listAllApps() {
@@ -252,3 +267,17 @@ export async function listInvites(appId: string) {
 export type ListAppsResult = Awaited<ReturnType<typeof listApps>>;
 export type ListAllAppsResult = Awaited<ReturnType<typeof listAllApps>>;
 export type GetUserAppsResult = Awaited<ReturnType<typeof getUserApps>>;
+
+/**
+ * Gate for app-backed features: the caller must have activated `slug`.
+ * 403 APP_NOT_ACTIVE lets the front point the user to the apps page.
+ */
+export async function requireAppActive(profileId: string, slug: string): Promise<void> {
+  const [row] = await db
+    .select({ id: userApps.id })
+    .from(userApps)
+    .innerJoin(platformApps, eq(userApps.appId, platformApps.id))
+    .where(and(eq(userApps.profileId, profileId), eq(platformApps.slug, slug), eq(platformApps.isActive, true)))
+    .limit(1);
+  if (!row) throw new AppError('APP_NOT_ACTIVE', `App "${slug}" is not active`, 403);
+}

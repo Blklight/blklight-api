@@ -52,7 +52,7 @@ export interface ProcessedImage {
  * Validate an uploaded image by its real content and re-encode it as WebP,
  * resized for its purpose, auto-rotated, with all metadata (EXIF/GPS) dropped.
  * @param input - Raw uploaded bytes
- * @param purpose - editor (max 1920px wide) or avatar (square crop, at most 512px)
+ * @param purpose - editor (max 1920px wide), avatar (square crop, at most 512px) or logo (aspect kept, at most 600x600)
  * @returns WebP bytes and final dimensions
  */
 export async function processImage(input: Buffer, purpose: UploadPurpose): Promise<ProcessedImage> {
@@ -83,11 +83,15 @@ export async function processImage(input: Buffer, purpose: UploadPurpose): Promi
     let image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, animated });
     if (!animated) image = image.rotate();
 
-    image =
-      purpose === 'avatar'
-        ? // Square crop, never upscaled: a 460x300 photo becomes 300x300, not a blurry 512x512.
-          image.resize(avatarSide(meta), avatarSide(meta), { fit: 'cover', position: 'attention' }).webp({ quality: 82 })
-        : image.resize({ width: 1920, withoutEnlargement: true }).webp({ quality: 80, effort: 4 });
+    if (purpose === 'avatar') {
+      // Square crop, never upscaled: a 460x300 photo becomes 300x300, not a blurry 512x512.
+      image = image.resize(avatarSide(meta), avatarSide(meta), { fit: 'cover', position: 'attention' }).webp({ quality: 82 });
+    } else if (purpose === 'logo') {
+      // Brand logos are often wide and transparent: no crop, alpha kept, higher quality for crisp edges.
+      image = image.resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 });
+    } else {
+      image = image.resize({ width: 1920, withoutEnlargement: true }).webp({ quality: 80, effort: 4 });
+    }
 
     const { data, info } = await image.toBuffer({ resolveWithObject: true });
     return { data, width: info.width, height: animated ? (info.pageHeight ?? info.height) : info.height };

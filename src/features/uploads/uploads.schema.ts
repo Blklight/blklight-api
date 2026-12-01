@@ -1,7 +1,7 @@
 import { pgTable, pgEnum, text, integer, timestamp, index } from 'drizzle-orm/pg-core';
 import { users } from '../auth/auth.schema';
 
-export const uploadPurposeEnum = pgEnum('upload_purpose', ['editor', 'avatar']);
+export const uploadPurposeEnum = pgEnum('upload_purpose', ['editor', 'avatar', 'logo']);
 
 /** One row per stored object: who uploaded what, for moderation and later orphan cleanup. */
 export const uploads = pgTable('uploads', {

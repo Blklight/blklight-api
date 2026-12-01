@@ -158,7 +158,7 @@ The sweep instead runs in one place and only deletes what nothing points at:
 2. Pick candidates from `uploads` that are older than a grace period (7 days). The grace period covers drafts that are still being written.
 3. Build the set of referenced URLs. Treat a candidate as referenced if its public URL (or key) appears anywhere an image can live:
    - `profiles.avatar_url`, `documents.cover_image_url`, `books.cover_image_url`, `chat_servers.icon_url`, `platform_apps.icon_url`;
-   - inside jsonb: `documents.content` (image `src`), document style and `document_style_templates` (letterhead `imageUrl`), and the other jsonb columns that can hold user images (books, profiles, workspace).
+   - inside jsonb: `documents.content` (image `src`), document style and `document_style_templates` (letterhead `imageUrl`), and the other jsonb columns that can hold user images (books, profiles, workspace, `invoice_brands.data.logoUrl`, and `invoices.data.brandSnapshot.logoUrl`, which keeps the logo of a sent document alive after the brand changes).
    - Include soft-deleted rows, so restoring a document never brings back a broken image.
 4. For each candidate that is not referenced: delete the object (`DeleteObjectCommand`), then delete the row. If the S3 delete fails, keep the row so the next run retries.
 5. Log how many were deleted and how many bytes were freed.

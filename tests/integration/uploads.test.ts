@@ -61,6 +61,12 @@ function multipart(file: Buffer, filename = 'photo.jpg', contentType = 'image/jp
   return { payload, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } };
 }
 
+async function call(res: ReturnType<typeof upload>) {
+  const r = await res;
+  expect(r.statusCode, r.body).toBe(201);
+  return (r.json() as { data: { width: number; height: number } }).data;
+}
+
 function upload(purpose: string, body: ReturnType<typeof multipart>, auth = true) {
   return app.inject({
     method: 'POST',
@@ -109,6 +115,13 @@ describe('POST /api/v1/uploads', () => {
 
     const [row] = await db.select().from(uploads).where(eq(uploads.userId, userId));
     expect(row).toMatchObject({ purpose: 'avatar', width: 512, height: 512, bytes: data.bytes });
+  });
+
+  it('stores a logo keeping its aspect ratio, never upscaled', async () => {
+    const wide = await call(upload('logo', multipart(await jpeg(1200, 300))));
+    expect([wide.width, wide.height]).toEqual([600, 150]);
+    const small = await call(upload('logo', multipart(await jpeg(200, 80))));
+    expect([small.width, small.height]).toEqual([200, 80]);
   });
 
   it('rejects an invalid purpose', async () => {
