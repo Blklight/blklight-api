@@ -337,6 +337,9 @@ full coverage across all content types.
 | PATCH  | /api/v1/books/:id/chapters/:chapterId | Yes               |
 | DELETE | /api/v1/books/:id/chapters/:chapterId | Yes               |
 | PATCH  | /api/v1/books/:id/chapters/reorder    | Yes               |
+| POST   | /api/v1/books/:id/sections            | Yes               |
+| PATCH  | /api/v1/books/:id/sections/:sectionId | Yes               |
+| DELETE | /api/v1/books/:id/sections/:sectionId | Yes               |
 | PATCH  | /api/v1/books/:id/toc                 | Yes               |
 | PATCH  | /api/v1/books/:id/progress/:chapterId | Yes               |
 

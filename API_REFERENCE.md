@@ -1757,11 +1757,15 @@ Get a full book with chapters and reading progress.
     "coverImageUrl": "https://example.com/cover.jpg",
     "slug": "typescript-mastery",
     "status": "published",
+    "code": "TRL-004",
     "author": {
       "username": "johndoe",
       "displayName": "John Doe",
       "avatarUrl": "https://example.com/avatar.jpg"
     },
+    "sections": [
+      { "id": "sec1...", "title": "Fundamentos", "color": "oklch(0.72 0.15 250)", "position": 1 }
+    ],
     "category": { "id": "cat123...", "name": "Programming", "slug": "programming" },
     "tags": [...],
     "toc": [
@@ -1789,11 +1793,16 @@ Get a full book with chapters and reading progress.
         "position": 1,
         "introText": "Welcome to the first chapter...",
         "outroText": "In the next chapter we will...",
+        "sectionId": "sec1...",
         "document": {
           "id": "doc123...",
           "title": "Getting Started with TypeScript",
           "abstract": "Learn the basics...",
-          "slug": "getting-started-with-typescript"
+          "slug": "getting-started-with-typescript",
+          "typeName": "tutorial",
+          "publishedAt": "2024-02-10T09:00:00.000Z",
+          "author": { "username": "johndoe", "displayName": "John Doe", "avatarUrl": null },
+          "authorship": { "authorName": "John Doe", "publicIdentifier": "PLT-xxxxxxxx.xxxxxxxx", "signedAt": "2024-02-10T09:00:00.000Z" }
         },
         "progress": {
           "isRead": true,
@@ -1809,6 +1818,8 @@ Get a full book with chapters and reading progress.
   "message": "Book retrieved"
 }
 ```
+
+`sections` are the book's tabs (the dossier dividers), in order. Each chapter carries the `sectionId` it is filed under (`null` when loose) and its document's type, publish date, author and authorship (for the signature). Chapters whose document was unpublished or deleted are left out.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
@@ -1828,6 +1839,7 @@ Create a new book.
 | description | string | No | Max 500 chars |
 | coverImageUrl | string | No | Valid URL |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
+| code | string \| null | No | Dossier cover code, letters/digits/hyphens, max 20 (e.g. `TRL-004`) |
 | categoryId | string | No | Category ID (required on publish) |
 | tags | string[] | No | Tag names (max 5) |
 
@@ -1870,6 +1882,7 @@ Update a book.
 | description | string | No | Max 500 chars |
 | coverImageUrl | string | No | Valid URL |
 | slug | string | No | Custom slug |
+| code | string \| null | No | Dossier cover code, letters/digits/hyphens, max 20 (e.g. `TRL-004`) |
 | categoryId | string | No | Category ID (set to null to remove) |
 | tags | string[] | No | Tag names (max 5, replaces all) |
 
@@ -1938,6 +1951,7 @@ Add a published document as a chapter to a draft book.
 | position | integer | No | Chapter position (appended at end if not provided) |
 | introText | string | No | Transition text before chapter (max 1000) |
 | outroText | string | No | Transition text after chapter (max 1000) |
+| sectionId | string \| null | No | Section of this book to file the chapter under |
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`
 
@@ -1956,8 +1970,49 @@ Update a chapter's transition texts or reorder it.
 | introText | string | No | Transition text before chapter |
 | outroText | string | No | Transition text after chapter |
 | position | integer | No | New position in the book |
+| sectionId | string \| null | No | Section of this book (`null` to unfile) |
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
+### POST /api/v1/books/:id/sections
+
+Add a section (tab) to a book. Allowed in draft and published books.
+
+**Auth Required:** Yes (must be book owner)
+
+**Request Body:**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| title | string | Yes | 1-80 chars |
+| color | string \| null | No | `#rrggbb` or `oklch(L C H)` only (rendered as CSS) |
+| position | integer | No | Appended at the end if not provided |
+
+**Response:** `201` with the section.
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
+### PATCH /api/v1/books/:id/sections/:sectionId
+
+Update a section's title, color or position. Same fields as above, all optional.
+
+**Auth Required:** Yes (must be book owner)
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
+### DELETE /api/v1/books/:id/sections/:sectionId
+
+Remove a section. Its chapters stay in the book, without a section.
+
+**Auth Required:** Yes (must be book owner)
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
 ---
 
