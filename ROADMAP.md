@@ -264,6 +264,15 @@ Memory indexing hook added: documents indexed on publish, removed on delete.
 | POST   | /api/v1/documents/:id/bookmark | Yes     |
 | GET    | /api/v1/bookmarks/me           | Yes     |
 
+#### Annotations
+
+| Method | Endpoint                     | Exposed |
+| ------ | ---------------------------- | ------- |
+| GET    | /api/v1/annotations          | Yes     |
+| POST   | /api/v1/annotations          | Yes     |
+| PATCH  | /api/v1/annotations/:id      | Yes     |
+| DELETE | /api/v1/annotations/:id      | Yes     |
+
 #### Highlights & Journals
 
 | Method | Endpoint                                     | Exposed |

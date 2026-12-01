@@ -2095,6 +2095,74 @@ Update reading progress on a chapter. Creates or updates book progress and chapt
 
 ---
 
+## Annotations
+
+A reader's private notes for the dossier and for reading: a marked passage (text-quote anchor) and/or a comment, scoped to a book and/or a document, with an optional place on the notes board. Only the owner can see or change them (`visibility` is always `private` for now).
+
+**Annotation:**
+
+```json
+{
+  "id": "an1...",
+  "bookId": "book1...",
+  "documentId": "doc1...",
+  "sectionId": null,
+  "anchor": { "exact": "the marked passage", "prefix": "text before ", "suffix": " text after" },
+  "text": "My comment",
+  "color": "oklch(0.72 0.15 250)",
+  "board": { "x": 40, "y": 120 },
+  "size": { "w": 240, "h": 160 },
+  "visibility": "private",
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}
+```
+
+### GET /api/v1/annotations?bookId=&documentId=
+
+The reader's own notes in a book and/or on a document, oldest first. At least one filter is required.
+
+**Auth Required:** Yes
+
+**Error Codes:** `UNAUTHORIZED`, `VALIDATION_ERROR`
+
+---
+
+### POST /api/v1/annotations
+
+**Auth Required:** Yes · rate limited per user (120/min)
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| bookId | string \| null | One of bookId/documentId | A published book, or the reader's own |
+| documentId | string \| null | One of bookId/documentId | A published document, or the reader's own. With `bookId`, it must be a chapter of that book |
+| sectionId | string \| null | No | A section of `bookId` (loose notes filed under a tab) |
+| anchor | object \| null | No | `{ exact (1-2000), prefix (≤200), suffix (≤200) }`; needs `documentId` |
+| text | string | No | Max 5000 |
+| color | string \| null | No | `#rrggbb` or `oklch(L C H)` |
+| board | `{ x, y }` \| null | No | Board position, ±100000 |
+| size | `{ w, h }` \| null | No | Board size, 1-10000 |
+
+**Response:** `201` with the annotation. A book or document the reader can't see answers `404`.
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`
+
+---
+
+### PATCH /api/v1/annotations/:id
+
+Update `text`, `color`, `sectionId`, `anchor`, `board` or `size` (all optional, same rules as above). Moving or resizing on the board does not change `updatedAt`. Rate limited per user (300/min).
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`
+
+---
+
+### DELETE /api/v1/annotations/:id
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
+
+---
+
 ## Highlights
 
 > **Note:** All highlight routes require authentication. Highlights are private — only the owner can see them.
