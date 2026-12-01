@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, jsonb, integer, boolean, unique } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, jsonb, integer, boolean, unique, index } from 'drizzle-orm/pg-core';
 import { profiles } from '../profiles/profiles.schema';
 import { documents } from '../documents/documents.schema';
 import { categories } from '../categories/categories.schema';
@@ -12,6 +12,8 @@ export const books = pgTable('books', {
   description: text('description'),
   coverImageUrl: text('cover_image_url'),
   slug: text('slug').notNull(),
+  /** Short code printed on the dossier cover (e.g. TRL-004). */
+  code: text('code'),
   toc: jsonb('toc'),
   authorship: jsonb('authorship'),
   deletedAt: timestamp('deleted_at'),
@@ -21,10 +23,24 @@ export const books = pgTable('books', {
   authorSlugUnique: unique().on(table.authorId, table.slug),
 }));
 
+/** A book's tabs (dossier dividers): chapters are filed under one, or none. */
+export const bookSections = pgTable('book_sections', {
+  id: text('id').primaryKey(),
+  bookId: text('book_id').notNull().references(() => books.id),
+  title: text('title').notNull(),
+  color: text('color'),
+  position: integer('position').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  bookIdx: index('book_sections_book_id_idx').on(table.bookId),
+}));
+
 export const bookChapters = pgTable('book_chapters', {
   id: text('id').primaryKey(),
   bookId: text('book_id').notNull().references(() => books.id),
   documentId: text('document_id').notNull().references(() => documents.id),
+  sectionId: text('section_id').references(() => bookSections.id, { onDelete: 'set null' }),
   position: integer('position').notNull(),
   introText: text('intro_text'),
   outroText: text('outro_text'),
@@ -70,6 +86,7 @@ export const bookChapterProgress = pgTable('book_chapter_progress', {
 
 export type Book = typeof books.$inferSelect;
 export type NewBook = typeof books.$inferInsert;
+export type BookSection = typeof bookSections.$inferSelect;
 export type BookChapter = typeof bookChapters.$inferSelect;
 export type NewBookChapter = typeof bookChapters.$inferInsert;
 export type BookProgress = typeof bookProgress.$inferSelect;
