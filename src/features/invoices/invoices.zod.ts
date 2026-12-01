@@ -93,6 +93,7 @@ export const brandSchema = z.object({
   paperTexture: z.enum(PAPER_TEXTURES),
   // Optional so older clients keep saving; absent means hidden.
   showComplexity: z.boolean().default(false),
+  showContingency: z.boolean().default(false),
 });
 
 export const paymentSchema = z.object({

@@ -53,6 +53,7 @@ export const EMPTY_BRAND: BrandProfile = {
   currency: 'BRL',
   paperTexture: 'none',
   showComplexity: false,
+  showContingency: false,
 };
 
 type Db = typeof db | DbTransaction;

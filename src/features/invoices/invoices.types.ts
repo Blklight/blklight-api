@@ -51,6 +51,8 @@ export interface BrandProfile {
   paperTexture: PaperTextureType;
   /** Show the complexity adjustment on the client's document; off keeps the markup private. */
   showComplexity: boolean;
+  /** Show contingency as its own line; off folds it into the item prices on the client's document. */
+  showContingency: boolean;
 }
 
 export interface Client {
