@@ -228,11 +228,13 @@ describe('invoices API', () => {
     const invSent = await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/send`);
     expect(invSent.data.totalCentsSnapshot).toBe(57600);
 
-    expect((await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: '2026-11-10', amountCents: 99999, method: 'pix', note: '' })).code)
+    // Payments dated today: stats only count this month's receipts, fixed dates broke at month turn.
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: today, amountCents: 99999, method: 'pix', note: '' })).code)
       .toBe('INVALID_AMOUNT');
-    const half = await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: '2026-11-10', amountCents: 28800, method: 'pix', note: '' });
+    const half = await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: today, amountCents: 28800, method: 'pix', note: '' });
     expect(half.data.status).toBe('sent');
-    const full = await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: '2026-11-11', amountCents: 28800, method: 'transfer', note: '' });
+    const full = await call(alice, 'POST', `/api/v1/invoices/${inv.data.id}/payments`, { date: today, amountCents: 28800, method: 'transfer', note: '' });
     expect(full.data.status).toBe('paid');
 
     const stats = await call(alice, 'GET', '/api/v1/invoices/stats?owner=me');
