@@ -49,6 +49,8 @@ export interface BrandProfile {
   currency: string;
   /** Overlay on top of the article paper grain; "none" keeps the plain article look. */
   paperTexture: PaperTextureType;
+  /** Show the complexity adjustment on the client's document; off keeps the markup private. */
+  showComplexity: boolean;
 }
 
 export interface Client {

@@ -91,6 +91,8 @@ export const brandSchema = z.object({
   defaultHourlyRateCents: money.positive(),
   currency,
   paperTexture: z.enum(PAPER_TEXTURES),
+  // Optional so older clients keep saving; absent means hidden.
+  showComplexity: z.boolean().default(false),
 });
 
 export const paymentSchema = z.object({

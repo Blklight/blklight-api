@@ -52,6 +52,7 @@ export const EMPTY_BRAND: BrandProfile = {
   defaultHourlyRateCents: 5000,
   currency: 'BRL',
   paperTexture: 'none',
+  showComplexity: false,
 };
 
 type Db = typeof db | DbTransaction;
