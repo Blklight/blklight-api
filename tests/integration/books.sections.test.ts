@@ -230,4 +230,51 @@ describe('book sections', () => {
     expect((await api(intruder, 'GET', url)).statusCode).toBe(404);
     expect((await api(owner, 'GET', url)).statusCode).toBe(200);
   });
+
+  it('edits a published trail: insert, swap, move and remove chapters, and the owner reads drafts', async () => {
+    const book = await ok<{ id: string; slug: string }>(
+      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}edit`, categoryId })
+    );
+    const draft = await ok<{ status: string; chapters: unknown[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
+    expect(draft).toMatchObject({ status: 'draft', chapters: [] });
+    expect([403, 404]).toContain((await api(intruder, 'GET', `/api/v1/books/${book.id}`)).statusCode);
+
+    const [d1, d2, d3, d4] = [await publishedDoc('e1'), await publishedDoc('e2'), await publishedDoc('e3'), await publishedDoc('e4')];
+    const c1 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d1 }));
+    const c2 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d2 }));
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
+
+    // Published: a reader stops on chapter 2.
+    await ok(await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${c2.id}`));
+
+    const order = async () =>
+      (await ok<{ chapters: { id: string; position: number }[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`)))
+        .chapters.map((c) => [c.id, c.position]);
+
+    const c3 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d3, position: 1 }));
+    expect(await order()).toEqual([[c3.id, 1], [c1.id, 2], [c2.id, 3]]);
+
+    // A plain swap used to hit the (book, position) unique constraint.
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/reorder`, {
+      chapters: [{ id: c1.id, position: 1 }, { id: c3.id, position: 2 }, { id: c2.id, position: 3 }],
+    }));
+    expect(await order()).toEqual([[c1.id, 1], [c3.id, 2], [c2.id, 3]]);
+    const partial = await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/reorder`, { chapters: [{ id: c1.id, position: 2 }] });
+    expect(partial.statusCode).toBe(400);
+
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${c2.id}`, { position: 1, introText: 'comece' }));
+    expect(await order()).toEqual([[c2.id, 1], [c1.id, 2], [c3.id, 3]]);
+
+    // Removing the chapter the reader stopped on keeps the book readable for them.
+    await ok(await api(author, 'DELETE', `/api/v1/books/${book.id}/chapters/${c2.id}`));
+    expect(await order()).toEqual([[c1.id, 1], [c3.id, 2]]);
+    const forReader = await ok<{ progress?: { lastChapterId: string | null } }>(
+      await api(intruder, 'GET', `/api/v1/books/${author.username}/${book.slug}`)
+    );
+    expect(forReader.progress?.lastChapterId).toBeNull();
+
+    await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d4 }));
+    expect((await order()).map(([, p]) => p)).toEqual([1, 2, 3]);
+  });
 });
+

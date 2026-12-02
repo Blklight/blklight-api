@@ -8,6 +8,7 @@ import {
   bookCategory,
   bookTags,
   bookChapterProgress,
+  bookProgress,
   Book,
   NewBook,
   BookChapter,
@@ -504,10 +505,6 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
     throw new NotFoundError('Book not found');
   }
 
-  if (book.status === 'published') {
-    throw new ValidationError('Cannot add chapters to a published book');
-  }
-
   const [doc] = await db
     .select()
     .from(documents)
@@ -539,37 +536,28 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
     await assertSectionInBook(data.sectionId, bookId);
   }
 
-  let position: number;
-  if (data.position !== undefined) {
-    position = data.position;
-    await db
-      .update(bookChapters)
-      .set({ position: bookChapters.position })
-      .where(and(eq(bookChapters.bookId, bookId), sql`${bookChapters.position} >= ${position}`));
-  } else {
-    const [maxPos] = await db
-      .select({ max: sql<number>`MAX(${bookChapters.position})` })
-      .from(bookChapters)
-      .where(eq(bookChapters.bookId, bookId))
-      .limit(1);
-    position = (maxPos?.max ?? 0) + 1;
-  }
-
   const now = new Date();
-  const [chapter] = await db
-    .insert(bookChapters)
-    .values({
-      id: createId(),
+  const chapterId = createId();
+  await db.transaction(async (tx) => {
+    const order = await chapterOrder(tx, bookId);
+    await renumberChapters(tx, bookId, order);
+    await tx.insert(bookChapters).values({
+      id: chapterId,
       bookId,
       documentId: data.documentId,
-      position,
+      position: order.length + 1,
       introText: data.introText ?? null,
       outroText: data.outroText ?? null,
       sectionId: data.sectionId ?? null,
       createdAt: now,
       updatedAt: now,
-    })
-    .returning();
+    });
+    if (data.position !== undefined) {
+      await renumberChapters(tx, bookId, moveTo([...order, chapterId], chapterId, data.position));
+    }
+  });
+
+  const [chapter] = await db.select().from(bookChapters).where(eq(bookChapters.id, chapterId)).limit(1);
 
   await regenerateToc(bookId);
 
@@ -616,51 +604,16 @@ export async function updateChapter(
     updates.sectionId = data.sectionId;
   }
 
-  if (data.position !== undefined) {
-    const oldPos = chapter.book_chapters.position;
-    const newPos = data.position;
-
-    if (oldPos !== newPos) {
-      await db.transaction(async (tx) => {
-        if (newPos > oldPos) {
-          await tx
-            .update(bookChapters)
-            .set({ position: sql`${bookChapters.position} - 1` })
-            .where(
-              and(
-                eq(bookChapters.bookId, chapter.book_chapters.bookId),
-                sql`${bookChapters.position} > ${oldPos}`,
-                sql`${bookChapters.position} <= ${newPos}`
-              )
-            );
-        } else {
-          await tx
-            .update(bookChapters)
-            .set({ position: sql`${bookChapters.position} + 1` })
-            .where(
-              and(
-                eq(bookChapters.bookId, chapter.book_chapters.bookId),
-                sql`${bookChapters.position} >= ${newPos}`,
-                sql`${bookChapters.position} < ${oldPos}`
-              )
-            );
-        }
-        await tx
-          .update(bookChapters)
-          .set({ ...updates, position: newPos })
-          .where(eq(bookChapters.id, chapterId));
-      });
-
-      await regenerateToc(chapter.book_chapters.bookId);
-
-      const [updated] = await db
-        .select()
-        .from(bookChapters)
-        .where(eq(bookChapters.id, chapterId))
-        .limit(1);
-
-      return updated!;
-    }
+  if (data.position !== undefined && data.position !== chapter.book_chapters.position) {
+    const bookId = chapter.book_chapters.bookId;
+    await db.transaction(async (tx) => {
+      const order = await chapterOrder(tx, bookId);
+      await renumberChapters(tx, bookId, moveTo(order, chapterId, data.position!));
+      await tx.update(bookChapters).set(updates).where(eq(bookChapters.id, chapterId));
+    });
+    await regenerateToc(bookId);
+    const [updated] = await db.select().from(bookChapters).where(eq(bookChapters.id, chapterId)).limit(1);
+    return updated!;
   }
 
   await db
@@ -694,14 +647,14 @@ export async function removeChapter(authorId: string, chapterId: string): Promis
     throw new NotFoundError('Chapter not found');
   }
 
-  if (chapter.books.status === 'published') {
-    throw new ValidationError('Cannot remove chapters from a published book');
-  }
-
   const bookId = chapter.book_chapters.bookId;
-  const removedPos = chapter.book_chapters.position;
 
   await db.transaction(async (tx) => {
+    // Readers who stopped on this chapter just lose their bookmark, not the book's progress.
+    await tx
+      .update(bookProgress)
+      .set({ lastChapterId: null })
+      .where(eq(bookProgress.lastChapterId, chapterId));
     await tx
       .delete(bookChapterProgress)
       .where(eq(bookChapterProgress.chapterId, chapterId));
@@ -710,15 +663,7 @@ export async function removeChapter(authorId: string, chapterId: string): Promis
       .delete(bookChapters)
       .where(eq(bookChapters.id, chapterId));
 
-    await tx
-      .update(bookChapters)
-      .set({ position: sql`${bookChapters.position} - 1` })
-      .where(
-        and(
-          eq(bookChapters.bookId, bookId),
-          sql`${bookChapters.position} > ${removedPos}`
-        )
-      );
+    await renumberChapters(tx, bookId, await chapterOrder(tx, bookId));
   });
 
   await regenerateToc(bookId);
@@ -741,26 +686,21 @@ export async function reorderChapters(authorId: string, bookId: string, data: Re
     throw new NotFoundError('Book not found');
   }
 
-  const chapterIds = data.chapters.map((c) => c.id);
   const existing = await db
     .select({ id: bookChapters.id })
     .from(bookChapters)
     .where(eq(bookChapters.bookId, bookId));
 
+  // The new order must name every chapter of the book exactly once.
+  const ids = data.chapters.map((c) => c.id);
   const existingIds = new Set(existing.map((c) => c.id));
-  for (const id of chapterIds) {
-    if (!existingIds.has(id)) {
-      throw new NotFoundError(`Chapter ${id} not found in this book`);
-    }
+  if (ids.length !== existingIds.size || new Set(ids).size !== ids.length || ids.some((id) => !existingIds.has(id))) {
+    throw new ValidationError('The order must list every chapter of the book once');
   }
 
+  const order = [...data.chapters].sort((a, b) => a.position - b.position).map((c) => c.id);
   await db.transaction(async (tx) => {
-    for (const ch of data.chapters) {
-      await tx
-        .update(bookChapters)
-        .set({ position: ch.position, updatedAt: new Date() })
-        .where(eq(bookChapters.id, ch.id));
-    }
+    await renumberChapters(tx, bookId, order);
   });
 
   await regenerateToc(bookId);
@@ -905,4 +845,42 @@ export async function updateSection(
 export async function deleteSection(authorId: string, bookId: string, sectionId: string): Promise<void> {
   await ownSection(authorId, bookId, sectionId);
   await db.delete(bookSections).where(eq(bookSections.id, sectionId));
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The book's chapter ids in reading order. */
+async function chapterOrder(tx: Tx, bookId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: bookChapters.id })
+    .from(bookChapters)
+    .where(eq(bookChapters.bookId, bookId))
+    .orderBy(bookChapters.position, bookChapters.createdAt);
+  return rows.map((r) => r.id);
+}
+
+/** `order` with `id` moved to 1-based `position` (clamped to the list). */
+export function moveTo(order: string[], id: string, position: number): string[] {
+  const rest = order.filter((x) => x !== id);
+  const at = Math.min(Math.max(position - 1, 0), rest.length);
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+/**
+ * Writes positions 1..n in the given order. Two passes (all negative first,
+ * then the final values) so the (book, position) unique constraint never sees
+ * two chapters on one position mid-way, which a direct swap or shift would.
+ */
+async function renumberChapters(tx: Tx, bookId: string, order: string[]): Promise<void> {
+  if (order.length === 0) return;
+  await tx
+    .update(bookChapters)
+    .set({ position: sql`-${bookChapters.position}` })
+    .where(eq(bookChapters.bookId, bookId));
+  for (const [i, id] of order.entries()) {
+    await tx
+      .update(bookChapters)
+      .set({ position: i + 1, updatedAt: new Date() })
+      .where(eq(bookChapters.id, id));
+  }
 }
