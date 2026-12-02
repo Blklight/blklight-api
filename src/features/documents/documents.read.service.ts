@@ -33,7 +33,7 @@ import type { Authorship } from './documents.service';
  * @param viewerProfileId - Optional viewer's profile ID (from JWT)
  * @returns True when the viewer may see documents from this author
  */
-async function canViewAuthor(
+export async function canViewAuthor(
   authorProfileId: string,
   authorIsPrivate: boolean,
   viewerProfileId?: string

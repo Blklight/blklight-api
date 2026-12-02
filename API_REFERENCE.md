@@ -1738,7 +1738,7 @@ Get all books created by the authenticated user.
 
 Get a full book with chapters and reading progress.
 
-**Auth Required:** Yes
+**Auth Required:** No. With a session, `progress` and each chapter's `progress` are filled for the reader; without one they are absent. A private author's book is a `404` for anyone but the author and accepted followers.
 
 **Path Parameters:**
 
