@@ -264,6 +264,15 @@ Memory indexing hook added: documents indexed on publish, removed on delete.
 | POST   | /api/v1/documents/:id/bookmark | Yes     |
 | GET    | /api/v1/bookmarks/me           | Yes     |
 
+#### Annotations
+
+| Method | Endpoint                     | Exposed |
+| ------ | ---------------------------- | ------- |
+| GET    | /api/v1/annotations          | Yes     |
+| POST   | /api/v1/annotations          | Yes     |
+| PATCH  | /api/v1/annotations/:id      | Yes     |
+| DELETE | /api/v1/annotations/:id      | Yes     |
+
 #### Highlights & Journals
 
 | Method | Endpoint                                     | Exposed |
@@ -337,6 +346,9 @@ full coverage across all content types.
 | PATCH  | /api/v1/books/:id/chapters/:chapterId | Yes               |
 | DELETE | /api/v1/books/:id/chapters/:chapterId | Yes               |
 | PATCH  | /api/v1/books/:id/chapters/reorder    | Yes               |
+| POST   | /api/v1/books/:id/sections            | Yes               |
+| PATCH  | /api/v1/books/:id/sections/:sectionId | Yes               |
+| DELETE | /api/v1/books/:id/sections/:sectionId | Yes               |
 | PATCH  | /api/v1/books/:id/toc                 | Yes               |
 | PATCH  | /api/v1/books/:id/progress/:chapterId | Yes               |
 
