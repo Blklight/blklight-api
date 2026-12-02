@@ -67,11 +67,11 @@ async function createAccount(label: string): Promise<Account> {
   return { username: profile!.username, token };
 }
 
-function api(account: Account, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
+function api(account: Account | null, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
   return app.inject({
     method,
     url,
-    headers: { authorization: `Bearer ${account.token}` },
+    headers: account ? { authorization: `Bearer ${account.token}` } : {},
     payload: payload as never,
   });
 }
@@ -196,5 +196,38 @@ describe('book sections', () => {
       await api(intruder, 'DELETE', `/api/v1/books/${book.id}/sections/${section.id}`),
     ];
     for (const r of denied) expect([403, 404], r.body).toContain(r.statusCode);
+  });
+
+  it('reads a published book without a session, and hides a private author\'s book', async () => {
+    const owner = await createAccount(`priv${Math.random().toString(36).slice(2, 6)}`);
+    const doc = await ok<{ id: string }>(
+      await api(owner, 'POST', '/api/v1/documents', {
+        title: `${PREFIX}pdoc`,
+        type: 'article',
+        categoryId,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+      })
+    );
+    await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
+    const book = await ok<{ id: string; slug: string }>(
+      await api(owner, 'POST', '/api/v1/books', { title: `${PREFIX}pub`, categoryId })
+    );
+    await ok(await api(owner, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: doc.id }));
+    await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
+    const url = `/api/v1/books/${owner.username}/${book.slug}`;
+
+    const anonymous = await ok<{ chapters: { progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
+    expect(anonymous.chapters).toHaveLength(1);
+    expect(anonymous.progress).toBeUndefined();
+    expect(anonymous.chapters[0]!.progress).toBeUndefined();
+
+    // Other book routes still need a session.
+    expect((await api(null, 'GET', '/api/v1/books/me')).statusCode).toBe(401);
+    expect((await api(null, 'POST', '/api/v1/books', { title: 'x' })).statusCode).toBe(401);
+
+    await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
+    expect((await api(null, 'GET', url)).statusCode).toBe(404);
+    expect((await api(intruder, 'GET', url)).statusCode).toBe(404);
+    expect((await api(owner, 'GET', url)).statusCode).toBe(200);
   });
 });

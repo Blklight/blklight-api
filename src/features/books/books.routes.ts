@@ -34,8 +34,16 @@ import { db } from '../../db/index';
 import { eq } from 'drizzle-orm';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** Readable without a session: the handler reads the JWT itself when there is one. */
+    publicRead?: boolean;
+  }
+}
+
 export default async function bookRoutes(app: FastifyInstance) {
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.routeOptions.config.publicRead) return;
     await app.authenticate(request, reply);
   });
 
@@ -77,6 +85,7 @@ export default async function bookRoutes(app: FastifyInstance) {
   });
 
   app.get('/:username/:slug', {
+    config: { publicRead: true },
     schema: {
       summary: 'Get a public book by username and slug',
       tags: ['books'],
@@ -109,9 +118,15 @@ export default async function bookRoutes(app: FastifyInstance) {
     },
   }, async (request: FastifyRequest<{ Params: { username: string; slug: string } }>, reply: FastifyReply) => {
     const { username, slug } = request.params;
-    const { userId } = request.user;
 
-    const profileId = await resolveProfileIdFromUserId(userId);
+    // Session optional, as in GET /documents/:username/:slug: progress only for a signed-in reader.
+    let profileId: string | undefined;
+    try {
+      await request.jwtVerify();
+      profileId = await resolveProfileIdFromUserId(request.user.userId);
+    } catch {
+      profileId = undefined;
+    }
     const book = await getPublicBook(username, slug, profileId);
 
     reply.send({

@@ -228,4 +228,16 @@ describe('annotations', () => {
       expect([403, 404], r.body).toContain(r.statusCode);
     }
   });
+
+  it("refuses notes on a private author's book and documents", async () => {
+    const t = await trail();
+    await ok(await api(author, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
+    try {
+      expect((await api(reader, 'POST', '/api/v1/annotations', { bookId: t.bookId })).statusCode).toBe(404);
+      expect((await api(reader, 'POST', '/api/v1/annotations', { documentId: t.outsideDoc })).statusCode).toBe(404);
+      expect((await api(author, 'POST', '/api/v1/annotations', { bookId: t.bookId })).statusCode).toBe(201);
+    } finally {
+      await ok(await api(author, 'PATCH', '/api/v1/profiles/me', { isPrivate: false }));
+    }
+  });
 });

@@ -13,6 +13,7 @@ import {
 } from './books.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { documents, documentTypes } from '../documents/documents.schema';
+import { canViewAuthor } from '../documents/documents.read.service';
 import { categories } from '../categories/categories.schema';
 import { tags as tagsTable } from '../tags/tags.schema';
 import { users } from '../auth/auth.schema';
@@ -236,10 +237,10 @@ export interface BookFull {
  * Get a full public book by username and slug.
  * @param username - The author's username
  * @param slug - The book's slug
- * @param profileId - The authenticated user's profile ID
+ * @param profileId - The reader's profile ID; absent for an anonymous reader (no progress)
  * @returns Full book with chapters and progress
  */
-export async function getPublicBook(username: string, slug: string, profileId: string): Promise<BookFull> {
+export async function getPublicBook(username: string, slug: string, profileId?: string): Promise<BookFull> {
   const [book] = await db
     .select({
       id: books.id,
@@ -254,6 +255,8 @@ export async function getPublicBook(username: string, slug: string, profileId: s
       authorship: books.authorship,
       code: books.code,
       toc: books.toc,
+      authorId: profiles.id,
+      authorIsPrivate: profiles.isPrivate,
     })
     .from(books)
     .innerJoin(profiles, eq(books.authorId, profiles.id))
@@ -270,7 +273,8 @@ export async function getPublicBook(username: string, slug: string, profileId: s
     )
     .limit(1);
 
-  if (!book) {
+  // Same privacy rule as documents: a private author's book is a 404 for anyone but them and accepted followers.
+  if (!book || !(await canViewAuthor(book.authorId, book.authorIsPrivate, profileId))) {
     throw new NotFoundError('Book not found');
   }
 
@@ -327,15 +331,17 @@ export async function getPublicBook(username: string, slug: string, profileId: s
     .orderBy(bookSections.position, bookSections.createdAt);
 
   let userProgress: BookProgress | null = null;
-  const [bp] = await db
-    .select()
-    .from(bookProgress)
-    .where(and(eq(bookProgress.bookId, book.id), eq(bookProgress.profileId, profileId)))
-    .limit(1);
-  userProgress = bp ?? null;
+  if (profileId) {
+    const [bp] = await db
+      .select()
+      .from(bookProgress)
+      .where(and(eq(bookProgress.bookId, book.id), eq(bookProgress.profileId, profileId)))
+      .limit(1);
+    userProgress = bp ?? null;
+  }
 
   const chapterProgressMap = new Map<string, { isRead: boolean; readAt: Date | null }>();
-  if (chapters.length > 0) {
+  if (profileId && chapters.length > 0) {
     const chapterIds = chapters.map((c) => c.id);
     const progressRows = await db
       .select()

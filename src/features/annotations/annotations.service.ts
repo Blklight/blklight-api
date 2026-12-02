@@ -4,6 +4,8 @@ import { db } from '../../db/index';
 import { annotations, Annotation } from './annotations.schema';
 import { books, bookChapters, bookSections } from '../books/books.schema';
 import { documents } from '../documents/documents.schema';
+import { canViewAuthor } from '../documents/documents.read.service';
+import { profiles } from '../profiles/profiles.schema';
 import { NotFoundError, ValidationError } from '../../utils/errors';
 import type { AnnotationQuery, CreateAnnotationInput, UpdateAnnotationInput } from './annotations.zod';
 
@@ -39,11 +41,15 @@ function toDto(a: Annotation): AnnotationDto {
   };
 }
 
-/** A book the reader can see: published, or their own. Same NotFound for missing and hidden. */
+/**
+ * A book the reader can see: published (and its author visible to them, as for
+ * documents), or their own. Same NotFound for missing and hidden.
+ */
 async function assertReadableBook(profileId: string, bookId: string): Promise<void> {
   const [book] = await db
-    .select({ id: books.id })
+    .select({ authorId: books.authorId, isPrivate: profiles.isPrivate })
     .from(books)
+    .innerJoin(profiles, eq(books.authorId, profiles.id))
     .where(
       and(
         eq(books.id, bookId),
@@ -52,13 +58,16 @@ async function assertReadableBook(profileId: string, bookId: string): Promise<vo
       )
     )
     .limit(1);
-  if (!book) throw new NotFoundError('Book not found');
+  if (!book || !(await canViewAuthor(book.authorId, book.isPrivate, profileId))) {
+    throw new NotFoundError('Book not found');
+  }
 }
 
 async function assertReadableDocument(profileId: string, documentId: string): Promise<void> {
   const [doc] = await db
-    .select({ id: documents.id })
+    .select({ authorId: documents.authorId, isPrivate: profiles.isPrivate })
     .from(documents)
+    .innerJoin(profiles, eq(documents.authorId, profiles.id))
     .where(
       and(
         eq(documents.id, documentId),
@@ -67,7 +76,9 @@ async function assertReadableDocument(profileId: string, documentId: string): Pr
       )
     )
     .limit(1);
-  if (!doc) throw new NotFoundError('Document not found');
+  if (!doc || !(await canViewAuthor(doc.authorId, doc.isPrivate, profileId))) {
+    throw new NotFoundError('Document not found');
+  }
 }
 
 async function assertChapterOf(bookId: string, documentId: string): Promise<void> {
