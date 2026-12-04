@@ -197,6 +197,20 @@
       "when": 1796168761210,
       "tag": "0031_wise_agent_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796423300091,
+      "tag": "0032_steady_felicia_hardy",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796423514296,
+      "tag": "0033_tearful_jocasta",
+      "breakpoints": true
     }
   ]
 }

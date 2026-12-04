@@ -43,7 +43,7 @@ import { purgeRows } from './helpers/purge';
 
 const sql = postgres(SQL_URL, { max: 1 });
 const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const PREFIX = `bsec-${RUN_ID}-`;
+const PREFIX = `bchap-${RUN_ID}-`;
 
 let app: FastifyInstance;
 let categoryId = '';
@@ -115,89 +115,7 @@ afterAll(async () => {
   await sql.end();
 });
 
-describe('book sections', () => {
-  it('files chapters under sections and returns them in the public book', async () => {
-    const book = await ok<{ id: string; slug: string; code: string | null }>(
-      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}trilha`, categoryId, code: 'TRL-001' })
-    );
-    expect(book.code).toBe('TRL-001');
-
-    const base = await ok<{ id: string; position: number }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Fundamentos', color: 'oklch(0.72 0.15 250)' })
-    );
-    const state = await ok<{ id: string; position: number }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Estado', color: '#E59400' })
-    );
-    expect([base.position, state.position]).toEqual([1, 2]);
-
-    const lesson = await publishedDoc('licao');
-    const tutorial = await publishedDoc('tutorial', 'tutorial');
-    const loose = await publishedDoc('solta');
-    const first = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: lesson, sectionId: base.id })
-    );
-    const second = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: tutorial })
-    );
-    await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: loose }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${second.id}`, { sectionId: state.id }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/sections/${state.id}`, { title: 'Estado e efeitos' }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
-
-    const full = await ok<{
-      code: string;
-      sections: { id: string; title: string; color: string | null }[];
-      chapters: {
-        id: string;
-        sectionId: string | null;
-        document: { typeName: string; author: { username: string }; publishedAt: string | null };
-      }[];
-    }>(await api(intruder, 'GET', `/api/v1/books/${author.username}/${book.slug}`));
-
-    expect(full.code).toBe('TRL-001');
-    expect(full.sections.map((s) => s.title)).toEqual(['Fundamentos', 'Estado e efeitos']);
-    expect(full.sections[0]!.color).toBe('oklch(0.72 0.15 250)');
-    expect(full.chapters.map((c) => c.sectionId)).toEqual([base.id, state.id, null]);
-    expect(full.chapters.map((c) => c.document.typeName)).toEqual(['article', 'tutorial', 'article']);
-    expect(full.chapters[0]!.document.author.username).toBe(author.username);
-    expect(full.chapters[0]!.document.publishedAt).toBeTruthy();
-
-    // Deleting a section keeps its chapters, without a section.
-    await ok(await api(author, 'DELETE', `/api/v1/books/${book.id}/sections/${base.id}`));
-    const after = await ok<{ chapters: { id: string; sectionId: string | null }[] }>(
-      await api(author, 'GET', `/api/v1/books/${author.username}/${book.slug}`)
-    );
-    expect(after.chapters.find((c) => c.id === first.id)?.sectionId).toBeNull();
-  });
-
-  it("rejects a section from another book and colors that aren't plain", async () => {
-    const a = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}a` }));
-    const b = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}b` }));
-    const other = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${b.id}/sections`, { title: 'B' }));
-    const doc = await publishedDoc('cross');
-
-    const cross = await api(author, 'POST', `/api/v1/books/${a.id}/chapters`, { documentId: doc, sectionId: other.id });
-    expect(cross.statusCode).toBe(400);
-
-    for (const color of ['url(https://x.test/a.png)', 'var(--x)', 'red', 'oklch(1 1 1) url(x)']) {
-      const bad = await api(author, 'POST', `/api/v1/books/${a.id}/sections`, { title: 'X', color });
-      expect(bad.statusCode, color).toBe(400);
-    }
-  });
-
-  it("does not let another user add, edit or delete a book's sections", async () => {
-    const book = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}priv` }));
-    const section = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Minha' })
-    );
-    const denied = [
-      await api(intruder, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'hijack' }),
-      await api(intruder, 'PATCH', `/api/v1/books/${book.id}/sections/${section.id}`, { title: 'hijack' }),
-      await api(intruder, 'DELETE', `/api/v1/books/${book.id}/sections/${section.id}`),
-    ];
-    for (const r of denied) expect([403, 404], r.body).toContain(r.statusCode);
-  });
-
+describe('book chapters and reading', () => {
   it('reads a published book without a session, and hides a private author\'s book', async () => {
     const owner = await createAccount(`priv${Math.random().toString(36).slice(2, 6)}`);
     const doc = await ok<{ id: string }>(
@@ -231,7 +149,7 @@ describe('book sections', () => {
     expect((await api(owner, 'GET', url)).statusCode).toBe(200);
   });
 
-  it('edits a published trail: insert, swap, move and remove chapters, and the owner reads drafts', async () => {
+  it('edits a published book: insert, swap, move and remove chapters, and the owner reads drafts', async () => {
     const book = await ok<{ id: string; slug: string }>(
       await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}edit`, categoryId })
     );
@@ -277,4 +195,3 @@ describe('book sections', () => {
     expect((await order()).map(([, p]) => p)).toEqual([1, 2, 3]);
   });
 });
-

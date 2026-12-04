@@ -119,7 +119,7 @@ afterAll(async () => {
 
 interface Note {
   id: string;
-  bookId: string | null;
+  trailId: string | null;
   documentId: string | null;
   sectionId: string | null;
   anchor: { exact: string; prefix: string; suffix: string } | null;
@@ -133,13 +133,13 @@ interface Note {
 
 /** A published book with one tab and one chapter, plus a published document outside it. */
 async function trail() {
-  const book = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}trail${Math.random()}`, categoryId }));
-  const section = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Base' }));
+  const book = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trail${Math.random()}`, categoryId }));
+  const section = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${book.id}/sections`, { title: 'Base' }));
   const chapterDoc = await publishedDoc('chapter');
   const outsideDoc = await publishedDoc('outside');
-  await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: chapterDoc, sectionId: section.id }));
-  await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
-  return { bookId: book.id, sectionId: section.id, chapterDoc, outsideDoc };
+  await ok(await api(author, 'POST', `/api/v1/trails/${book.id}/items`, { documentId: chapterDoc, sectionId: section.id }));
+  await ok(await api(author, 'PATCH', `/api/v1/trails/${book.id}/publish`));
+  return { trailId: book.id, sectionId: section.id, chapterDoc, outsideDoc };
 }
 
 describe('annotations', () => {
@@ -149,13 +149,13 @@ describe('annotations', () => {
 
     const marked = await ok<Note>(
       await api(reader, 'POST', '/api/v1/annotations', {
-        bookId: t.bookId, documentId: t.chapterDoc, anchor, text: 'nota', color: 'oklch(0.72 0.15 250)',
+        trailId: t.trailId, documentId: t.chapterDoc, anchor, text: 'nota', color: 'oklch(0.72 0.15 250)',
       })
     );
     expect(marked).toMatchObject({ anchor, text: 'nota', board: null, size: null, visibility: 'private' });
 
     const loose = await ok<Note>(
-      await api(reader, 'POST', '/api/v1/annotations', { bookId: t.bookId, sectionId: t.sectionId, text: 'solta' })
+      await api(reader, 'POST', '/api/v1/annotations', { trailId: t.trailId, sectionId: t.sectionId, text: 'solta' })
     );
     expect(loose.sectionId).toBe(t.sectionId);
 
@@ -169,7 +169,7 @@ describe('annotations', () => {
     const edited = await ok<Note>(await api(reader, 'PATCH', `/api/v1/annotations/${marked.id}`, { text: 'revista' }));
     expect(edited.text).toBe('revista');
 
-    const inBook = await ok<Note[]>(await api(reader, 'GET', `/api/v1/annotations?bookId=${t.bookId}`));
+    const inBook = await ok<Note[]>(await api(reader, 'GET', `/api/v1/annotations?trailId=${t.trailId}`));
     expect(inBook.map((n) => n.id)).toEqual([marked.id, loose.id]);
     const onDoc = await ok<Note[]>(await api(reader, 'GET', `/api/v1/annotations?documentId=${t.chapterDoc}`));
     expect(onDoc.map((n) => n.id)).toEqual([marked.id]);
@@ -178,16 +178,16 @@ describe('annotations', () => {
     const reading = await ok<Note>(
       await api(reader, 'POST', '/api/v1/annotations', { documentId: t.outsideDoc, anchor, text: '' })
     );
-    expect(reading.bookId).toBeNull();
+    expect(reading.trailId).toBeNull();
 
     await ok(await api(reader, 'DELETE', `/api/v1/annotations/${loose.id}`));
-    const left = await ok<Note[]>(await api(reader, 'GET', `/api/v1/annotations?bookId=${t.bookId}`));
+    const left = await ok<Note[]>(await api(reader, 'GET', `/api/v1/annotations?trailId=${t.trailId}`));
     expect(left.map((n) => n.id)).toEqual([marked.id]);
   });
 
   it('refuses notes outside what the reader can see or out of scope', async () => {
     const t = await trail();
-    const draftBook = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}draft` }));
+    const draftTrail = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}draft` }));
     const draftDoc = await ok<{ id: string }>(
       await api(author, 'POST', '/api/v1/documents', {
         title: `${PREFIX}draftdoc`, type: 'article', categoryId,
@@ -197,13 +197,13 @@ describe('annotations', () => {
     const anchor = { exact: 'x', prefix: '', suffix: '' };
     const cases: [unknown, number[]][] = [
       [{ text: 'no scope' }, [400]],
-      [{ bookId: t.bookId, anchor }, [400]],
+      [{ trailId: t.trailId, anchor }, [400]],
       [{ documentId: t.outsideDoc, sectionId: t.sectionId }, [400]],
-      [{ bookId: t.bookId, documentId: t.outsideDoc }, [400]],
-      [{ bookId: draftBook.id }, [404]],
+      [{ trailId: t.trailId, documentId: t.outsideDoc }, [400]],
+      [{ trailId: draftTrail.id }, [404]],
       [{ documentId: draftDoc.id }, [404]],
-      [{ bookId: t.bookId, color: 'url(https://x.test/a.png)' }, [400]],
-      [{ bookId: t.bookId, board: { x: Number.MAX_VALUE, y: 0 } }, [400]],
+      [{ trailId: t.trailId, color: 'url(https://x.test/a.png)' }, [400]],
+      [{ trailId: t.trailId, board: { x: Number.MAX_VALUE, y: 0 } }, [400]],
     ];
     for (const [payload, codes] of cases) {
       const r = await api(reader, 'POST', '/api/v1/annotations', payload);
@@ -215,11 +215,11 @@ describe('annotations', () => {
 
   it("keeps a reader's notes private", async () => {
     const t = await trail();
-    const note = await ok<Note>(await api(reader, 'POST', '/api/v1/annotations', { bookId: t.bookId, text: 'minha' }));
+    const note = await ok<Note>(await api(reader, 'POST', '/api/v1/annotations', { trailId: t.trailId, text: 'minha' }));
 
-    const theirs = await ok<Note[]>(await api(intruder, 'GET', `/api/v1/annotations?bookId=${t.bookId}`));
+    const theirs = await ok<Note[]>(await api(intruder, 'GET', `/api/v1/annotations?trailId=${t.trailId}`));
     expect(theirs).toEqual([]);
-    const authorView = await ok<Note[]>(await api(author, 'GET', `/api/v1/annotations?bookId=${t.bookId}`));
+    const authorView = await ok<Note[]>(await api(author, 'GET', `/api/v1/annotations?trailId=${t.trailId}`));
     expect(authorView).toEqual([]);
     for (const r of [
       await api(intruder, 'PATCH', `/api/v1/annotations/${note.id}`, { text: 'hijack' }),
@@ -233,9 +233,9 @@ describe('annotations', () => {
     const t = await trail();
     await ok(await api(author, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     try {
-      expect((await api(reader, 'POST', '/api/v1/annotations', { bookId: t.bookId })).statusCode).toBe(404);
+      expect((await api(reader, 'POST', '/api/v1/annotations', { trailId: t.trailId })).statusCode).toBe(404);
       expect((await api(reader, 'POST', '/api/v1/annotations', { documentId: t.outsideDoc })).statusCode).toBe(404);
-      expect((await api(author, 'POST', '/api/v1/annotations', { bookId: t.bookId })).statusCode).toBe(201);
+      expect((await api(author, 'POST', '/api/v1/annotations', { trailId: t.trailId })).statusCode).toBe(201);
     } finally {
       await ok(await api(author, 'PATCH', '/api/v1/profiles/me', { isPrivate: false }));
     }

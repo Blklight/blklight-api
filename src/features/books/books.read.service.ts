@@ -4,7 +4,6 @@ import { db } from '../../db/index';
 import {
   books,
   bookChapters,
-  bookSections,
   bookCategory,
   bookTags,
   bookProgress,
@@ -193,13 +192,11 @@ export interface BookFull {
   coverImageUrl: string | null;
   slug: string;
   status: string;
-  code: string | null;
   author: {
     username: string;
     displayName: string | null;
     avatarUrl: string | null;
   };
-  sections: { id: string; title: string; color: string | null; position: number }[];
   category: { id: string; name: string; slug: string } | null;
   tags: { id: string; name: string; slug: string }[];
   toc: unknown;
@@ -209,7 +206,6 @@ export interface BookFull {
     position: number;
     introText: string | null;
     outroText: string | null;
-    sectionId: string | null;
     document: {
       id: string;
       title: string;
@@ -271,7 +267,6 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
       authorship: books.authorship,
-      code: books.code,
       toc: books.toc,
       authorId: profiles.id,
       authorIsPrivate: profiles.isPrivate,
@@ -309,7 +304,6 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       position: bookChapters.position,
       introText: bookChapters.introText,
       outroText: bookChapters.outroText,
-      sectionId: bookChapters.sectionId,
       documentId: documents.id,
       documentTitle: documents.title,
       documentAbstract: documents.abstract,
@@ -334,17 +328,6 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       )
     )
     .orderBy(bookChapters.position);
-
-  const sections = await db
-    .select({
-      id: bookSections.id,
-      title: bookSections.title,
-      color: bookSections.color,
-      position: bookSections.position,
-    })
-    .from(bookSections)
-    .where(eq(bookSections.bookId, book.id))
-    .orderBy(bookSections.position, bookSections.createdAt);
 
   let userProgress: BookProgress | null = null;
   if (profileId) {
@@ -384,13 +367,11 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
     coverImageUrl: book.coverImageUrl,
     slug: book.slug,
     status: book.status,
-    code: book.code,
     author: {
       username: book.username,
       displayName: book.displayName,
       avatarUrl: book.avatarUrl,
     },
-    sections,
     category: cat ?? null,
     tags,
     toc: book.toc,
@@ -400,7 +381,6 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       position: c.position,
       introText: c.introText,
       outroText: c.outroText,
-      sectionId: c.sectionId,
       document: {
         id: c.documentId,
         title: c.documentTitle,

@@ -8,8 +8,6 @@ import {
   reorderChaptersSchema,
   updateTocSchema,
   bookFeedQuerySchema,
-  createSectionSchema,
-  updateSectionSchema,
 } from './books.zod';
 import {
   createBook,
@@ -26,9 +24,6 @@ import {
   getPublicBook,
   getOwnBook,
   updateProgress,
-  createSection,
-  updateSection,
-  deleteSection,
 } from './books.service';
 import { profiles } from '../profiles/profiles.schema';
 import { db } from '../../db/index';
@@ -740,70 +735,5 @@ export default async function bookRoutes(app: FastifyInstance) {
       error: null,
       message: 'TOC updated',
     });
-  });
-
-  const envelope = {
-    type: 'object',
-    properties: {
-      data: { type: 'object', additionalProperties: true, nullable: true },
-      error: { type: 'null' },
-      message: { type: 'string' },
-    },
-  };
-  const errorEnvelope = {
-    type: 'object',
-    properties: {
-      data: { type: 'null' },
-      error: { type: 'object', additionalProperties: true },
-      message: { type: 'string' },
-    },
-  };
-  const sectionParams = {
-    type: 'object',
-    properties: { id: { type: 'string' }, sectionId: { type: 'string' } },
-    required: ['id', 'sectionId'],
-  };
-
-  app.post('/:id/sections', {
-    schema: {
-      summary: 'Add a section (tab) to a book',
-      tags: ['books'],
-      params: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      body: toJsonSchema(createSectionSchema),
-      response: { 201: envelope, 400: errorEnvelope },
-    },
-  }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-    const authorId = await resolveProfileIdFromUserId(request.user.userId);
-    const parsed = createSectionSchema.parse(request.body);
-    const section = await createSection(authorId, request.params.id, parsed);
-    reply.code(201).send({ data: section, error: null, message: 'Section created' });
-  });
-
-  app.patch('/:id/sections/:sectionId', {
-    schema: {
-      summary: 'Update a section',
-      tags: ['books'],
-      params: sectionParams,
-      body: toJsonSchema(updateSectionSchema),
-      response: { 200: envelope, 400: errorEnvelope },
-    },
-  }, async (request: FastifyRequest<{ Params: { id: string; sectionId: string } }>, reply: FastifyReply) => {
-    const authorId = await resolveProfileIdFromUserId(request.user.userId);
-    const parsed = updateSectionSchema.parse(request.body);
-    const section = await updateSection(authorId, request.params.id, request.params.sectionId, parsed);
-    reply.send({ data: section, error: null, message: 'Section updated' });
-  });
-
-  app.delete('/:id/sections/:sectionId', {
-    schema: {
-      summary: 'Remove a section (its chapters stay, without a section)',
-      tags: ['books'],
-      params: sectionParams,
-      response: { 200: envelope },
-    },
-  }, async (request: FastifyRequest<{ Params: { id: string; sectionId: string } }>, reply: FastifyReply) => {
-    const authorId = await resolveProfileIdFromUserId(request.user.userId);
-    await deleteSection(authorId, request.params.id, request.params.sectionId);
-    reply.send({ data: null, error: null, message: 'Section deleted' });
   });
 }

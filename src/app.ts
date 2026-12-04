@@ -28,6 +28,7 @@ import categoryRoutes from './features/categories/categories.routes';
 import tagRoutes from './features/tags/tags.routes';
 import bookRoutes from './features/books/books.routes';
 import annotationRoutes from './features/annotations/annotations.routes';
+import trailRoutes from './features/trails/trails.routes';
 import highlightRoutes from './features/highlights/highlights.routes';
 import documentHighlightRoutes from './features/highlights/document-highlight.routes';
 import workspaceRoutes from './features/workspace/workspace.routes';
@@ -281,6 +282,7 @@ export async function buildApp() {
   await app.register(tagRoutes, { prefix: '/api/v1/tags' });
   await app.register(bookRoutes, { prefix: '/api/v1/books' });
   await app.register(annotationRoutes, { prefix: '/api/v1/annotations' });
+  await app.register(trailRoutes, { prefix: '/api/v1/trails' });
   await app.register(highlightRoutes, { prefix: '/api/v1' });
   await app.register(documentHighlightRoutes, { prefix: '/api/v1/documents' });
   await app.register(workspaceRoutes, { prefix: '/api/v1' });
