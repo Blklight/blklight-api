@@ -24,6 +24,7 @@ import {
   updateToc,
   getPublicBookFeed,
   getPublicBook,
+  getOwnBook,
   updateProgress,
   createSection,
   updateSection,
@@ -82,6 +83,28 @@ export default async function bookRoutes(app: FastifyInstance) {
       error: null,
       message: 'Books retrieved',
     });
+  });
+
+  app.get('/:id', {
+    schema: {
+      summary: "The author's own book, draft or published (trail editor)",
+      tags: ['books'],
+      params: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: { type: 'object', additionalProperties: true },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const authorId = await resolveProfileIdFromUserId(request.user.userId);
+    const book = await getOwnBook(authorId, request.params.id);
+    reply.send({ data: book, error: null, message: 'Book retrieved' });
   });
 
   app.get('/:username/:slug', {

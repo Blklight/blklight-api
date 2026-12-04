@@ -1734,6 +1734,14 @@ Get all books created by the authenticated user.
 
 ---
 
+### GET /api/v1/books/:id
+
+The author's own book, draft or published, in the same shape as the public read below (used by the trail editor). Someone else's book is a `404`.
+
+**Auth Required:** Yes (must be book owner)
+
+---
+
 ### GET /api/v1/books/:username/:slug
 
 Get a full book with chapters and reading progress.
@@ -1937,11 +1945,9 @@ Soft delete a book.
 
 ### POST /api/v1/books/:id/chapters
 
-Add a published document as a chapter to a draft book.
+Add a published document as a chapter. Works on draft and published books (a trail can grow after publishing).
 
 **Auth Required:** Yes (must be book owner)
-
-**Note:** Book must be in draft status. Published books cannot have chapters added or removed.
 
 **Request Body:**
 
@@ -2018,11 +2024,9 @@ Remove a section. Its chapters stay in the book, without a section.
 
 ### DELETE /api/v1/books/:id/chapters/:chapterId
 
-Remove a chapter from a book.
+Remove a chapter from a book, draft or published. Readers keep their progress on the other chapters; one who stopped on this chapter loses only that bookmark.
 
 **Auth Required:** Yes (must be book owner)
-
-**Note:** Book must be in draft status.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
 
@@ -2030,7 +2034,7 @@ Remove a chapter from a book.
 
 ### PATCH /api/v1/books/:id/chapters/reorder
 
-Reorder chapters in a book.
+Reorder chapters in a book. The list must name every chapter of the book once; positions are rewritten as 1..n in the given order.
 
 **Auth Required:** Yes (must be book owner)
 

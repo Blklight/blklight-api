@@ -1,4 +1,4 @@
-import { eq, and, isNull, desc, count, sql } from 'drizzle-orm';
+import { eq, and, isNull, desc, count, sql, type SQL } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import {
@@ -25,10 +25,11 @@ import type { Authorship, BookCard } from './books.service';
 /**
  * Books signed before userHash left Authorship still store it in jsonb; drop
  * it on read so it never reaches a reader.
- * @param authorship - Stored authorship jsonb
- * @returns Authorship without userHash
+ * @param authorship - Stored authorship jsonb (null until the book is published)
+ * @returns Authorship without userHash, or null
  */
-function stripLegacyUserHash(authorship: unknown): Authorship {
+function stripLegacyUserHash(authorship: unknown): Authorship | null {
+  if (!authorship) return null;
   const { userHash: _userHash, ...rest } = authorship as Authorship & { userHash?: string };
   return rest;
 }
@@ -202,7 +203,7 @@ export interface BookFull {
   category: { id: string; name: string; slug: string } | null;
   tags: { id: string; name: string; slug: string }[];
   toc: unknown;
-  authorship: Authorship;
+  authorship: Authorship | null;
   chapters: {
     id: string;
     position: number;
@@ -240,7 +241,24 @@ export interface BookFull {
  * @param profileId - The reader's profile ID; absent for an anonymous reader (no progress)
  * @returns Full book with chapters and progress
  */
-export async function getPublicBook(username: string, slug: string, profileId?: string): Promise<BookFull> {
+export function getPublicBook(username: string, slug: string, profileId?: string): Promise<BookFull> {
+  return loadBookFull(
+    and(matchUsername(profiles.username, username), eq(books.slug, slug), eq(books.status, 'published')),
+    profileId
+  );
+}
+
+/**
+ * The author's own book, draft or published, in the same shape as the public read (for the trail editor).
+ * @param authorId - The author's profile ID
+ * @param id - Book ID
+ * @returns Full book; NotFound for a missing book or someone else's
+ */
+export function getOwnBook(authorId: string, id: string): Promise<BookFull> {
+  return loadBookFull(and(eq(books.id, id), eq(books.authorId, authorId)), authorId);
+}
+
+async function loadBookFull(match: SQL | undefined, profileId?: string): Promise<BookFull> {
   const [book] = await db
     .select({
       id: books.id,
@@ -263,9 +281,7 @@ export async function getPublicBook(username: string, slug: string, profileId?: 
     .innerJoin(users, eq(profiles.userId, users.id))
     .where(
       and(
-        matchUsername(profiles.username, username),
-        eq(books.slug, slug),
-        eq(books.status, 'published'),
+        match,
         isNull(books.deletedAt),
         isNull(profiles.deletedAt),
         isNull(users.deletedAt)
@@ -397,7 +413,7 @@ export async function getPublicBook(username: string, slug: string, profileId?: 
           displayName: c.authorDisplayName,
           avatarUrl: c.authorAvatarUrl,
         },
-        authorship: c.documentAuthorship ? stripLegacyUserHash(c.documentAuthorship) : null,
+        authorship: stripLegacyUserHash(c.documentAuthorship),
       },
       progress: chapterProgressMap.get(c.id),
     })),
