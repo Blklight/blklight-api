@@ -283,7 +283,7 @@ export async function listMyTrails(authorId: string): Promise<TrailCard[]> {
       slug: trails.slug,
       status: trails.status,
       code: trails.code,
-      itemCount: sql<number>`(select count(*)::int from ${trailItems} where ${trailItems.trailId} = ${trails.id})`,
+      itemCount: sql<number>`(select count(*)::int from trail_items ti where ti.trail_id = "trails"."id")`,
       updatedAt: trails.updatedAt,
     })
     .from(trails)

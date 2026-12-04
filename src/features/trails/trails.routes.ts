@@ -32,7 +32,15 @@ import {
 const envelope = {
   type: 'object',
   properties: {
-    data: { type: ['object', 'null', 'array'], additionalProperties: true },
+    data: { type: ['object', 'null'], additionalProperties: true },
+    error: { type: 'null' },
+    message: { type: 'string' },
+  },
+};
+const listEnvelope = {
+  type: 'object',
+  properties: {
+    data: { type: 'array', items: { type: 'object', additionalProperties: true } },
     error: { type: 'null' },
     message: { type: 'string' },
   },
@@ -73,7 +81,7 @@ export default async function trailRoutes(app: FastifyInstance) {
       await app.authenticate(request, reply);
     });
 
-    signedIn.get('/me', { schema: { summary: "The author's trails", tags, response: { 200: envelope } } }, async (request, reply) => {
+    signedIn.get('/me', { schema: { summary: "The author's trails", tags, response: { 200: listEnvelope } } }, async (request, reply) => {
       reply.send({ data: await listMyTrails(await author(request)), error: null, message: 'Trails retrieved' });
     });
 

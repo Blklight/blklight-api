@@ -155,6 +155,9 @@ describe('trails', () => {
     }>(await api(intruder, 'GET', `/api/v1/trails/${author.username}/${trail.slug}`));
 
     expect(full.code).toBe('TRL-001');
+    const mine = await ok<{ id: string; itemCount: number }[]>(await api(author, 'GET', '/api/v1/trails/me'));
+    expect(Array.isArray(mine)).toBe(true);
+    expect(mine.find((m) => m.id === trail.id)?.itemCount).toBe(3);
     expect(full.sections.map((s) => s.title)).toEqual(['Fundamentos', 'Estado e efeitos']);
     expect(full.sections[0]!.color).toBe('oklch(0.72 0.15 250)');
     expect(full.items.map((c) => c.sectionId)).toEqual([base.id, state.id, null]);
