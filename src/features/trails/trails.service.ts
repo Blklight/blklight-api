@@ -293,6 +293,61 @@ export async function listMyTrails(authorId: string): Promise<TrailCard[]> {
 
 /* Reading */
 
+export interface ShelfTrail {
+  id: string;
+  title: string;
+  slug: string;
+  code: string | null;
+  itemCount: number;
+  /** Tab colors in order, for the spine. */
+  colors: string[];
+  updatedAt: Date;
+}
+
+/**
+ * An author's published trails, for their shelf. A private author's shelf is
+ * a 404 for anyone but them and accepted followers.
+ * @param username - The author's username
+ * @param profileId - The viewer's profile ID, when signed in
+ */
+export async function listAuthorTrails(username: string, profileId?: string): Promise<{ author: Person; trails: ShelfTrail[] }> {
+  const [author] = await db
+    .select({ id: profiles.id, username: profiles.username, displayName: profiles.displayName, avatarUrl: profiles.avatarUrl, isPrivate: profiles.isPrivate })
+    .from(profiles)
+    .innerJoin(users, eq(profiles.userId, users.id))
+    .where(and(matchUsername(profiles.username, username), isNull(profiles.deletedAt), isNull(users.deletedAt)))
+    .limit(1);
+  if (!author || !(await canViewAuthor(author.id, author.isPrivate, profileId))) {
+    throw new NotFoundError('Profile not found');
+  }
+  const rows = await db
+    .select({
+      id: trails.id,
+      title: trails.title,
+      slug: trails.slug,
+      code: trails.code,
+      updatedAt: trails.updatedAt,
+      itemCount: sql<number>`(select count(*)::int from trail_items ti join documents d on d.id = ti.document_id where ti.trail_id = "trails"."id" and d.status = 'published' and d.deleted_at is null)`,
+    })
+    .from(trails)
+    .where(and(eq(trails.authorId, author.id), eq(trails.status, 'published'), isNull(trails.deletedAt)))
+    .orderBy(sql`${trails.updatedAt} desc`);
+  const colors = rows.length
+    ? await db
+        .select({ trailId: trailSections.trailId, color: trailSections.color })
+        .from(trailSections)
+        .where(inArray(trailSections.trailId, rows.map((r) => r.id)))
+        .orderBy(asc(trailSections.position))
+    : [];
+  return {
+    author: { username: author.username, displayName: author.displayName, avatarUrl: author.avatarUrl },
+    trails: rows.map((r) => ({
+      ...r,
+      colors: colors.filter((c) => c.trailId === r.id && c.color).map((c) => c.color as string),
+    })),
+  };
+}
+
 /** A published trail; a private author's is a 404 for anyone but them and accepted followers. */
 export function getPublicTrail(username: string, slug: string, profileId?: string): Promise<TrailFull> {
   return loadTrail(
