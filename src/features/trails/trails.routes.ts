@@ -19,6 +19,7 @@ import {
   deleteTrail,
   getOwnTrail,
   getPublicTrail,
+  listAuthorTrails,
   listMyTrails,
   markRead,
   publishTrail,
@@ -62,6 +63,25 @@ const author = (request: FastifyRequest) => resolveProfileIdFromUserId(request.u
  * everything else is the author's, except progress, which is the reader's.
  */
 export default async function trailRoutes(app: FastifyInstance) {
+  app.get('/', {
+    schema: {
+      summary: "An author's published trails, for their shelf (session optional)",
+      tags,
+      querystring: { type: 'object', properties: { author: { type: 'string', minLength: 1 } }, required: ['author'] },
+      response: { 200: envelope },
+    },
+  }, async (request: FastifyRequest<{ Querystring: { author: string } }>, reply: FastifyReply) => {
+    let profileId: string | undefined;
+    try {
+      await request.jwtVerify();
+      profileId = await resolveProfileIdFromUserId(request.user.userId);
+    } catch {
+      profileId = undefined;
+    }
+    const shelf = await listAuthorTrails(request.query.author, profileId);
+    reply.send({ data: shelf, error: null, message: 'Trails retrieved' });
+  });
+
   app.get('/:username/:slug', {
     schema: { summary: 'Read a published trail (session optional: progress for a signed-in reader)', tags, params: params('username', 'slug'), response: { 200: envelope } },
   }, async (request: P<{ username: string; slug: string }>, reply: FastifyReply) => {
