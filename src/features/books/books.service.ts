@@ -1,10 +1,9 @@
-import { eq, and, isNull, desc, count, sql } from 'drizzle-orm';
+import { eq, ne, and, isNull, desc, count, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import {
   books,
   bookChapters,
-  bookSections,
   bookCategory,
   bookTags,
   bookChapterProgress,
@@ -12,7 +11,6 @@ import {
   Book,
   NewBook,
   BookChapter,
-  BookSection,
 } from './books.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { documents } from '../documents/documents.schema';
@@ -28,8 +26,6 @@ import type {
   UpdateChapterInput,
   ReorderChaptersInput,
   UpdateTocInput,
-  CreateSectionInput,
-  UpdateSectionInput,
 } from './books.zod';
 import { getBookTags } from './books.read.service';
 
@@ -63,7 +59,7 @@ async function ensureUniqueBookSlug(authorId: string, slug: string, excludeId?: 
     ];
 
     if (excludeId) {
-      conditions.push(eq(books.id, excludeId));
+      conditions.push(ne(books.id, excludeId));
     }
 
     const existing = await db
@@ -197,7 +193,6 @@ export async function createBook(authorId: string, data: CreateBookInput): Promi
       title: data.title,
       description: data.description ?? null,
       coverImageUrl: data.coverImageUrl ?? null,
-      code: data.code ?? null,
       slug,
       status: 'draft',
       createdAt: now,
@@ -253,10 +248,6 @@ export async function updateBook(authorId: string, id: string, data: UpdateBookI
 
   if (data.coverImageUrl !== undefined) {
     updates.coverImageUrl = data.coverImageUrl;
-  }
-
-  if (data.code !== undefined) {
-    updates.code = data.code;
   }
 
   await db
@@ -532,10 +523,6 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
     throw new ConflictError('Document is already a chapter in this book');
   }
 
-  if (data.sectionId) {
-    await assertSectionInBook(data.sectionId, bookId);
-  }
-
   const now = new Date();
   const chapterId = createId();
   await db.transaction(async (tx) => {
@@ -548,7 +535,6 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
       position: order.length + 1,
       introText: data.introText ?? null,
       outroText: data.outroText ?? null,
-      sectionId: data.sectionId ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -595,13 +581,6 @@ export async function updateChapter(
 
   if (data.outroText !== undefined) {
     updates.outroText = data.outroText;
-  }
-
-  if (data.sectionId !== undefined) {
-    if (data.sectionId) {
-      await assertSectionInBook(data.sectionId, chapter.book_chapters.bookId);
-    }
-    updates.sectionId = data.sectionId;
   }
 
   if (data.position !== undefined && data.position !== chapter.book_chapters.position) {
@@ -742,110 +721,6 @@ export async function updateToc(authorId: string, bookId: string, data: UpdateTo
 // books.read.service; re-exported so importers and test mocks keep one path.
 export * from './books.read.service';
 
-/** Throws unless the section exists and belongs to the book. */
-async function assertSectionInBook(sectionId: string, bookId: string): Promise<void> {
-  const [section] = await db
-    .select({ id: bookSections.id })
-    .from(bookSections)
-    .where(and(eq(bookSections.id, sectionId), eq(bookSections.bookId, bookId)))
-    .limit(1);
-  if (!section) {
-    throw new ValidationError('Section not found in this book');
-  }
-}
-
-/** The author's live book, or NotFound (same answer for missing and not owned). */
-async function ownBook(authorId: string, bookId: string): Promise<Book> {
-  const [book] = await db
-    .select()
-    .from(books)
-    .where(and(eq(books.id, bookId), isNull(books.deletedAt)))
-    .limit(1);
-  if (!book || book.authorId !== authorId) {
-    throw new NotFoundError('Book not found');
-  }
-  return book;
-}
-
-async function ownSection(authorId: string, bookId: string, sectionId: string): Promise<BookSection> {
-  await ownBook(authorId, bookId);
-  const [section] = await db
-    .select()
-    .from(bookSections)
-    .where(and(eq(bookSections.id, sectionId), eq(bookSections.bookId, bookId)))
-    .limit(1);
-  if (!section) {
-    throw new NotFoundError('Section not found');
-  }
-  return section;
-}
-
-/**
- * Add a section (tab) to a book, last unless a position is given.
- * @param authorId - The author's profile ID
- * @param bookId - Book ID
- * @param data - Title, color and optional position
- * @returns Created section
- */
-export async function createSection(authorId: string, bookId: string, data: CreateSectionInput): Promise<BookSection> {
-  await ownBook(authorId, bookId);
-  let position = data.position;
-  if (position === undefined) {
-    const [maxPos] = await db
-      .select({ max: sql<number>`MAX(${bookSections.position})` })
-      .from(bookSections)
-      .where(eq(bookSections.bookId, bookId));
-    position = (maxPos?.max ?? 0) + 1;
-  }
-  const now = new Date();
-  const [section] = await db
-    .insert(bookSections)
-    .values({
-      id: createId(),
-      bookId,
-      title: data.title,
-      color: data.color ?? null,
-      position,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  return section!;
-}
-
-/**
- * Update a section's title, color or position.
- * @param authorId - The author's profile ID
- * @param bookId - Book ID
- * @param sectionId - Section ID
- * @param data - Fields to update
- * @returns Updated section
- */
-export async function updateSection(
-  authorId: string,
-  bookId: string,
-  sectionId: string,
-  data: UpdateSectionInput
-): Promise<BookSection> {
-  await ownSection(authorId, bookId, sectionId);
-  const [section] = await db
-    .update(bookSections)
-    .set({ ...data, updatedAt: new Date() })
-    .where(eq(bookSections.id, sectionId))
-    .returning();
-  return section!;
-}
-
-/**
- * Remove a section. Its chapters stay in the book, without a section.
- * @param authorId - The author's profile ID
- * @param bookId - Book ID
- * @param sectionId - Section ID
- */
-export async function deleteSection(authorId: string, bookId: string, sectionId: string): Promise<void> {
-  await ownSection(authorId, bookId, sectionId);
-  await db.delete(bookSections).where(eq(bookSections.id, sectionId));
-}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

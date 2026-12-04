@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { sectionColorSchema } from '../books/books.zod';
+import { colorSchema as sectionColorSchema } from '../trails/trails.zod';
 
 /** W3C text-quote selector; prefix/suffix are short context (the front keeps 32 chars). */
 export const anchorSchema = z.object({
@@ -13,7 +13,7 @@ const boardSize = z.number().finite().min(1).max(10_000);
 
 export const createAnnotationSchema = z
   .object({
-    bookId: z.string().nullable().optional(),
+    trailId: z.string().nullable().optional(),
     documentId: z.string().nullable().optional(),
     sectionId: z.string().nullable().optional(),
     anchor: anchorSchema.nullable().optional(),
@@ -22,9 +22,9 @@ export const createAnnotationSchema = z
     board: z.object({ x: boardPoint, y: boardPoint }).nullable().optional(),
     size: z.object({ w: boardSize, h: boardSize }).nullable().optional(),
   })
-  .refine((v) => v.bookId || v.documentId, { message: 'bookId or documentId is required', path: ['bookId'] })
+  .refine((v) => v.trailId || v.documentId, { message: 'trailId or documentId is required', path: ['trailId'] })
   .refine((v) => !v.anchor || v.documentId, { message: 'A marked passage needs its documentId', path: ['anchor'] })
-  .refine((v) => !v.sectionId || v.bookId, { message: 'A section needs its bookId', path: ['sectionId'] });
+  .refine((v) => !v.sectionId || v.trailId, { message: 'A section needs its trailId', path: ['sectionId'] });
 
 export const updateAnnotationSchema = z.object({
   sectionId: z.string().nullable().optional(),
@@ -37,10 +37,10 @@ export const updateAnnotationSchema = z.object({
 
 export const annotationQuerySchema = z
   .object({
-    bookId: z.string().optional(),
+    trailId: z.string().optional(),
     documentId: z.string().optional(),
   })
-  .refine((v) => v.bookId || v.documentId, { message: 'bookId or documentId is required', path: ['bookId'] });
+  .refine((v) => v.trailId || v.documentId, { message: 'trailId or documentId is required', path: ['trailId'] });
 
 export type CreateAnnotationInput = z.infer<typeof createAnnotationSchema>;
 export type UpdateAnnotationInput = z.infer<typeof updateAnnotationSchema>;

@@ -9,7 +9,7 @@ const ANNOTATION = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    bookId: { type: ['string', 'null'] },
+    trailId: { type: ['string', 'null'] },
     documentId: { type: ['string', 'null'] },
     sectionId: { type: ['string', 'null'] },
     anchor: {
@@ -41,7 +41,7 @@ export default async function annotationRoutes(app: FastifyInstance) {
 
   app.get('/', {
     schema: {
-      summary: "List the reader's notes in a book and/or on a document",
+      summary: "List the reader's notes in a trail and/or on a document",
       tags: ['annotations'],
       querystring: toJsonSchema(annotationQuerySchema),
       response: { 200: many },

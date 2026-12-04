@@ -2,7 +2,7 @@ import { eq, and, isNull, or, asc } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { annotations, Annotation } from './annotations.schema';
-import { books, bookChapters, bookSections } from '../books/books.schema';
+import { trails, trailItems, trailSections } from '../trails/trails.schema';
 import { documents } from '../documents/documents.schema';
 import { canViewAuthor } from '../documents/documents.read.service';
 import { profiles } from '../profiles/profiles.schema';
@@ -11,7 +11,7 @@ import type { AnnotationQuery, CreateAnnotationInput, UpdateAnnotationInput } fr
 
 export interface AnnotationDto {
   id: string;
-  bookId: string | null;
+  trailId: string | null;
   documentId: string | null;
   sectionId: string | null;
   anchor: { exact: string; prefix: string; suffix: string } | null;
@@ -27,7 +27,7 @@ export interface AnnotationDto {
 function toDto(a: Annotation): AnnotationDto {
   return {
     id: a.id,
-    bookId: a.bookId,
+    trailId: a.trailId,
     documentId: a.documentId,
     sectionId: a.sectionId,
     anchor: (a.anchor as AnnotationDto['anchor']) ?? null,
@@ -42,24 +42,24 @@ function toDto(a: Annotation): AnnotationDto {
 }
 
 /**
- * A book the reader can see: published (and its author visible to them, as for
+ * A trail the reader can see: published (and its author visible to them, as for
  * documents), or their own. Same NotFound for missing and hidden.
  */
-async function assertReadableBook(profileId: string, bookId: string): Promise<void> {
-  const [book] = await db
-    .select({ authorId: books.authorId, isPrivate: profiles.isPrivate })
-    .from(books)
-    .innerJoin(profiles, eq(books.authorId, profiles.id))
+async function assertReadableTrail(profileId: string, trailId: string): Promise<void> {
+  const [trail] = await db
+    .select({ authorId: trails.authorId, isPrivate: profiles.isPrivate })
+    .from(trails)
+    .innerJoin(profiles, eq(trails.authorId, profiles.id))
     .where(
       and(
-        eq(books.id, bookId),
-        isNull(books.deletedAt),
-        or(eq(books.status, 'published'), eq(books.authorId, profileId))
+        eq(trails.id, trailId),
+        isNull(trails.deletedAt),
+        or(eq(trails.status, 'published'), eq(trails.authorId, profileId))
       )
     )
     .limit(1);
-  if (!book || !(await canViewAuthor(book.authorId, book.isPrivate, profileId))) {
-    throw new NotFoundError('Book not found');
+  if (!trail || !(await canViewAuthor(trail.authorId, trail.isPrivate, profileId))) {
+    throw new NotFoundError('Trail not found');
   }
 }
 
@@ -81,22 +81,22 @@ async function assertReadableDocument(profileId: string, documentId: string): Pr
   }
 }
 
-async function assertChapterOf(bookId: string, documentId: string): Promise<void> {
+async function assertItemOf(trailId: string, documentId: string): Promise<void> {
   const [chapter] = await db
-    .select({ id: bookChapters.id })
-    .from(bookChapters)
-    .where(and(eq(bookChapters.bookId, bookId), eq(bookChapters.documentId, documentId)))
+    .select({ id: trailItems.id })
+    .from(trailItems)
+    .where(and(eq(trailItems.trailId, trailId), eq(trailItems.documentId, documentId)))
     .limit(1);
-  if (!chapter) throw new ValidationError('Document is not a chapter of this book');
+  if (!chapter) throw new ValidationError('Document is not in this trail');
 }
 
-async function assertSectionOf(bookId: string, sectionId: string): Promise<void> {
+async function assertSectionOf(trailId: string, sectionId: string): Promise<void> {
   const [section] = await db
-    .select({ id: bookSections.id })
-    .from(bookSections)
-    .where(and(eq(bookSections.id, sectionId), eq(bookSections.bookId, bookId)))
+    .select({ id: trailSections.id })
+    .from(trailSections)
+    .where(and(eq(trailSections.id, sectionId), eq(trailSections.trailId, trailId)))
     .limit(1);
-  if (!section) throw new ValidationError('Section not found in this book');
+  if (!section) throw new ValidationError('Section not found in this trail');
 }
 
 async function ownAnnotation(profileId: string, id: string): Promise<Annotation> {
@@ -110,9 +110,9 @@ async function ownAnnotation(profileId: string, id: string): Promise<Annotation>
 }
 
 /**
- * The reader's own notes in a book and/or on a document, oldest first.
+ * The reader's own notes in a trail and/or on a document, oldest first.
  * @param profileId - The reader's profile ID
- * @param query - bookId and/or documentId
+ * @param query - trailId and/or documentId
  * @returns Annotations
  */
 export async function listAnnotations(profileId: string, query: AnnotationQuery): Promise<AnnotationDto[]> {
@@ -122,7 +122,7 @@ export async function listAnnotations(profileId: string, query: AnnotationQuery)
     .where(
       and(
         eq(annotations.profileId, profileId),
-        query.bookId ? eq(annotations.bookId, query.bookId) : undefined,
+        query.trailId ? eq(annotations.trailId, query.trailId) : undefined,
         query.documentId ? eq(annotations.documentId, query.documentId) : undefined
       )
     )
@@ -131,16 +131,16 @@ export async function listAnnotations(profileId: string, query: AnnotationQuery)
 }
 
 /**
- * Create a note in a book and/or on a document the reader can see.
+ * Create a note in a trail and/or on a document the reader can see.
  * @param profileId - The reader's profile ID
  * @param data - Scope, anchor, text, color, section and board place
  * @returns Created annotation
  */
 export async function createAnnotation(profileId: string, data: CreateAnnotationInput): Promise<AnnotationDto> {
-  if (data.bookId) await assertReadableBook(profileId, data.bookId);
+  if (data.trailId) await assertReadableTrail(profileId, data.trailId);
   if (data.documentId) await assertReadableDocument(profileId, data.documentId);
-  if (data.bookId && data.documentId) await assertChapterOf(data.bookId, data.documentId);
-  if (data.bookId && data.sectionId) await assertSectionOf(data.bookId, data.sectionId);
+  if (data.trailId && data.documentId) await assertItemOf(data.trailId, data.documentId);
+  if (data.trailId && data.sectionId) await assertSectionOf(data.trailId, data.sectionId);
 
   const now = new Date();
   const [row] = await db
@@ -148,7 +148,7 @@ export async function createAnnotation(profileId: string, data: CreateAnnotation
     .values({
       id: createId(),
       profileId,
-      bookId: data.bookId ?? null,
+      trailId: data.trailId ?? null,
       documentId: data.documentId ?? null,
       sectionId: data.sectionId ?? null,
       anchor: data.anchor ?? null,
@@ -179,8 +179,8 @@ export async function updateAnnotation(
 ): Promise<AnnotationDto> {
   const current = await ownAnnotation(profileId, id);
   if (data.sectionId) {
-    if (!current.bookId) throw new ValidationError('A section needs the note to belong to a book');
-    await assertSectionOf(current.bookId, data.sectionId);
+    if (!current.trailId) throw new ValidationError('A section needs the note to belong to a trail');
+    await assertSectionOf(current.trailId, data.sectionId);
   }
   if (data.anchor && !current.documentId) {
     throw new ValidationError('A marked passage needs the note to belong to a document');

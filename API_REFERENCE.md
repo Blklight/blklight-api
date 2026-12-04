@@ -1765,15 +1765,11 @@ Get a full book with chapters and reading progress.
     "coverImageUrl": "https://example.com/cover.jpg",
     "slug": "typescript-mastery",
     "status": "published",
-    "code": "TRL-004",
     "author": {
       "username": "johndoe",
       "displayName": "John Doe",
       "avatarUrl": "https://example.com/avatar.jpg"
     },
-    "sections": [
-      { "id": "sec1...", "title": "Fundamentos", "color": "oklch(0.72 0.15 250)", "position": 1 }
-    ],
     "category": { "id": "cat123...", "name": "Programming", "slug": "programming" },
     "tags": [...],
     "toc": [
@@ -1801,7 +1797,6 @@ Get a full book with chapters and reading progress.
         "position": 1,
         "introText": "Welcome to the first chapter...",
         "outroText": "In the next chapter we will...",
-        "sectionId": "sec1...",
         "document": {
           "id": "doc123...",
           "title": "Getting Started with TypeScript",
@@ -1827,7 +1822,7 @@ Get a full book with chapters and reading progress.
 }
 ```
 
-`sections` are the book's tabs (the dossier dividers), in order. Each chapter carries the `sectionId` it is filed under (`null` when loose) and its document's type, publish date, author and authorship (for the signature). Chapters whose document was unpublished or deleted are left out.
+Each chapter carries its document's type, publish date, author and authorship (for the signature). Chapters whose document was unpublished or deleted are left out.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
@@ -1847,7 +1842,6 @@ Create a new book.
 | description | string | No | Max 500 chars |
 | coverImageUrl | string | No | Valid URL |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
-| code | string \| null | No | Dossier cover code, letters/digits/hyphens, max 20 (e.g. `TRL-004`) |
 | categoryId | string | No | Category ID (required on publish) |
 | tags | string[] | No | Tag names (max 5) |
 
@@ -1890,7 +1884,6 @@ Update a book.
 | description | string | No | Max 500 chars |
 | coverImageUrl | string | No | Valid URL |
 | slug | string | No | Custom slug |
-| code | string \| null | No | Dossier cover code, letters/digits/hyphens, max 20 (e.g. `TRL-004`) |
 | categoryId | string | No | Category ID (set to null to remove) |
 | tags | string[] | No | Tag names (max 5, replaces all) |
 
@@ -1957,7 +1950,6 @@ Add a published document as a chapter. Works on draft and published books (a tra
 | position | integer | No | Chapter position (appended at end if not provided) |
 | introText | string | No | Transition text before chapter (max 1000) |
 | outroText | string | No | Transition text after chapter (max 1000) |
-| sectionId | string \| null | No | Section of this book to file the chapter under |
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`, `CONFLICT`
 
@@ -1976,49 +1968,8 @@ Update a chapter's transition texts or reorder it.
 | introText | string | No | Transition text before chapter |
 | outroText | string | No | Transition text after chapter |
 | position | integer | No | New position in the book |
-| sectionId | string \| null | No | Section of this book (`null` to unfile) |
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
-
----
-
-### POST /api/v1/books/:id/sections
-
-Add a section (tab) to a book. Allowed in draft and published books.
-
-**Auth Required:** Yes (must be book owner)
-
-**Request Body:**
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| title | string | Yes | 1-80 chars |
-| color | string \| null | No | `#rrggbb` or `oklch(L C H)` only (rendered as CSS) |
-| position | integer | No | Appended at the end if not provided |
-
-**Response:** `201` with the section.
-
-**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
-
----
-
-### PATCH /api/v1/books/:id/sections/:sectionId
-
-Update a section's title, color or position. Same fields as above, all optional.
-
-**Auth Required:** Yes (must be book owner)
-
-**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
-
----
-
-### DELETE /api/v1/books/:id/sections/:sectionId
-
-Remove a section. Its chapters stay in the book, without a section.
-
-**Auth Required:** Yes (must be book owner)
-
-**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
 ---
 
@@ -2099,16 +2050,77 @@ Update reading progress on a chapter. Creates or updates book progress and chapt
 
 ---
 
+## Trails
+
+Study trails (the dossier): the author's published documents filed under tabs (sections), read in order with per-document progress. Books (continuous reading) are a separate resource. Until 2026-12 trails rode on books; migration 0032 moved them.
+
+**Trail (`GET /api/v1/trails/:username/:slug` and `GET /api/v1/trails/:id`):**
+
+```json
+{
+  "id": "trl1...",
+  "title": "Desenho do zero",
+  "description": null,
+  "slug": "desenho-do-zero",
+  "status": "published",
+  "code": "TRL-001",
+  "author": { "username": "ana", "displayName": "Ana", "avatarUrl": null },
+  "category": { "id": "cat1...", "name": "Ilustração", "slug": "digital-illustration" },
+  "authorship": { "authorName": "Ana", "publicIdentifier": "PLT-...", "signedAt": "..." },
+  "sections": [{ "id": "sec1...", "title": "Fundamentos", "color": "oklch(0.72 0.15 250)", "position": 1 }],
+  "items": [
+    {
+      "id": "itm1...",
+      "position": 1,
+      "sectionId": "sec1...",
+      "introText": "Comece aqui",
+      "document": {
+        "id": "doc1...", "title": "...", "abstract": "...", "slug": "...", "typeName": "tutorial",
+        "publishedAt": "...", "author": { "username": "ana", "displayName": "Ana", "avatarUrl": null },
+        "authorship": { "...": "..." },
+        "headings": [{ "level": 2, "text": "Parte", "anchor": "parte" }]
+      },
+      "progress": { "isRead": true, "readAt": "..." }
+    }
+  ],
+  "progress": { "lastItemId": "itm1..." }
+}
+```
+
+Headings come from each document's content on read. Items whose document was unpublished or deleted are left out. `progress` only with a session.
+
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| GET | /api/v1/trails/:username/:slug | Optional | Published trail. A private author's trail is a `404` for anyone but the author and accepted followers |
+| GET | /api/v1/trails/me | Yes | The author's trails (`id, title, slug, status, code, itemCount, updatedAt`) |
+| POST | /api/v1/trails | Yes | `{ title, description?, code?, categoryId? }`. Draft. `code`: letters, digits, hyphens, max 20 |
+| GET | /api/v1/trails/:id | Owner | Draft or published |
+| PATCH | /api/v1/trails/:id | Owner | Same fields, all optional. The slug follows the title only while draft |
+| PATCH | /api/v1/trails/:id/publish | Owner | Needs a category and at least one item; signs the trail |
+| DELETE | /api/v1/trails/:id | Owner | Soft delete |
+| PATCH | /api/v1/trails/:id/progress/:itemId | Yes | Reader marks an item read (published trails) |
+| POST | /api/v1/trails/:id/items | Owner | `{ documentId, sectionId?, position?, introText? }`: one of the author's published documents. Draft or published trails |
+| PATCH | /api/v1/trails/:id/items/reorder | Owner | `{ items: [id, ...] }`: every item once, in reading order |
+| PATCH | /api/v1/trails/:id/items/:itemId | Owner | `{ sectionId?, position?, introText? }` |
+| DELETE | /api/v1/trails/:id/items/:itemId | Owner | Readers' progress on it goes with it |
+| POST | /api/v1/trails/:id/sections | Owner | `{ title, color?, position? }`. `color`: `#rrggbb` or `oklch(L C H)` only (rendered as CSS) |
+| PATCH | /api/v1/trails/:id/sections/:sectionId | Owner | Same fields, optional |
+| DELETE | /api/v1/trails/:id/sections/:sectionId | Owner | Its items stay, without a tab |
+
+Positions are always rewritten as 1..n (two passes, so the `(trail, position)` unique constraint never trips). Writes are rate limited per user.
+
+---
+
 ## Annotations
 
-A reader's private notes for the dossier and for reading: a marked passage (text-quote anchor) and/or a comment, scoped to a book and/or a document, with an optional place on the notes board. Only the owner can see or change them (`visibility` is always `private` for now).
+A reader's private notes for the dossier and for reading: a marked passage (text-quote anchor) and/or a comment, scoped to a trail and/or a document, with an optional place on the notes board. Only the owner can see or change them (`visibility` is always `private` for now).
 
 **Annotation:**
 
 ```json
 {
   "id": "an1...",
-  "bookId": "book1...",
+  "trailId": "trail1...",
   "documentId": "doc1...",
   "sectionId": null,
   "anchor": { "exact": "the marked passage", "prefix": "text before ", "suffix": " text after" },
@@ -2122,9 +2134,9 @@ A reader's private notes for the dossier and for reading: a marked passage (text
 }
 ```
 
-### GET /api/v1/annotations?bookId=&documentId=
+### GET /api/v1/annotations?trailId=&documentId=
 
-The reader's own notes in a book and/or on a document, oldest first. At least one filter is required.
+The reader's own notes in a trail and/or on a document, oldest first. At least one filter is required.
 
 **Auth Required:** Yes
 
@@ -2138,16 +2150,16 @@ The reader's own notes in a book and/or on a document, oldest first. At least on
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| bookId | string \| null | One of bookId/documentId | A published book, or the reader's own |
-| documentId | string \| null | One of bookId/documentId | A published document, or the reader's own. With `bookId`, it must be a chapter of that book |
-| sectionId | string \| null | No | A section of `bookId` (loose notes filed under a tab) |
+| trailId | string \| null | One of trailId/documentId | A published trail, or the reader's own |
+| documentId | string \| null | One of trailId/documentId | A published document, or the reader's own. With `trailId`, it must be in that trail |
+| sectionId | string \| null | No | A tab of `trailId` (loose notes filed under a tab) |
 | anchor | object \| null | No | `{ exact (1-2000), prefix (≤200), suffix (≤200) }`; needs `documentId` |
 | text | string | No | Max 5000 |
 | color | string \| null | No | `#rrggbb` or `oklch(L C H)` |
 | board | `{ x, y }` \| null | No | Board position, ±100000 |
 | size | `{ w, h }` \| null | No | Board size, 1-10000 |
 
-**Response:** `201` with the annotation. A book or document the reader can't see answers `404`.
+**Response:** `201` with the annotation. A trail or document the reader can't see answers `404`.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`
 

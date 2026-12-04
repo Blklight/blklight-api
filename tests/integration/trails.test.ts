@@ -5,8 +5,8 @@ config({ path: '.env.development', override: true });
 const SQL_URL = process.env.DATABASE_URL ?? '';
 
 /**
- * Book sections (the dossier's tabs) end to end: an author files chapters
- * under sections, the public book returns them with each document's type and
+ * Trails (the dossier) end to end: an author files documents under tabs,
+ * the public trail returns them with each document's type and
  * author, and another account can't touch them. Runs against the dev database
  * through app.inject; fixtures carry a per-run prefix and are purged after.
  */
@@ -43,7 +43,7 @@ import { purgeRows } from './helpers/purge';
 
 const sql = postgres(SQL_URL, { max: 1 });
 const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const PREFIX = `bsec-${RUN_ID}-`;
+const PREFIX = `trl-${RUN_ID}-`;
 
 let app: FastifyInstance;
 let categoryId = '';
@@ -115,18 +115,18 @@ afterAll(async () => {
   await sql.end();
 });
 
-describe('book sections', () => {
-  it('files chapters under sections and returns them in the public book', async () => {
-    const book = await ok<{ id: string; slug: string; code: string | null }>(
-      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}trilha`, categoryId, code: 'TRL-001' })
+describe('trails', () => {
+  it('files chapters under sections and returns them in the public trail', async () => {
+    const trail = await ok<{ id: string; slug: string; code: string | null }>(
+      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trilha`, categoryId, code: 'TRL-001' })
     );
-    expect(book.code).toBe('TRL-001');
+    expect(trail.code).toBe('TRL-001');
 
     const base = await ok<{ id: string; position: number }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Fundamentos', color: 'oklch(0.72 0.15 250)' })
+      await api(author, 'POST', `/api/v1/trails/${trail.id}/sections`, { title: 'Fundamentos', color: 'oklch(0.72 0.15 250)' })
     );
     const state = await ok<{ id: string; position: number }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Estado', color: '#E59400' })
+      await api(author, 'POST', `/api/v1/trails/${trail.id}/sections`, { title: 'Estado', color: '#E59400' })
     );
     expect([base.position, state.position]).toEqual([1, 2]);
 
@@ -134,71 +134,71 @@ describe('book sections', () => {
     const tutorial = await publishedDoc('tutorial', 'tutorial');
     const loose = await publishedDoc('solta');
     const first = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: lesson, sectionId: base.id })
+      await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: lesson, sectionId: base.id })
     );
     const second = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: tutorial })
+      await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: tutorial })
     );
-    await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: loose }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${second.id}`, { sectionId: state.id }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/sections/${state.id}`, { title: 'Estado e efeitos' }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
+    await ok(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: loose }));
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/${second.id}`, { sectionId: state.id }));
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/sections/${state.id}`, { title: 'Estado e efeitos' }));
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
 
     const full = await ok<{
       code: string;
       sections: { id: string; title: string; color: string | null }[];
-      chapters: {
+      items: {
         id: string;
         sectionId: string | null;
         document: { typeName: string; author: { username: string }; publishedAt: string | null };
       }[];
-    }>(await api(intruder, 'GET', `/api/v1/books/${author.username}/${book.slug}`));
+    }>(await api(intruder, 'GET', `/api/v1/trails/${author.username}/${trail.slug}`));
 
     expect(full.code).toBe('TRL-001');
     expect(full.sections.map((s) => s.title)).toEqual(['Fundamentos', 'Estado e efeitos']);
     expect(full.sections[0]!.color).toBe('oklch(0.72 0.15 250)');
-    expect(full.chapters.map((c) => c.sectionId)).toEqual([base.id, state.id, null]);
-    expect(full.chapters.map((c) => c.document.typeName)).toEqual(['article', 'tutorial', 'article']);
-    expect(full.chapters[0]!.document.author.username).toBe(author.username);
-    expect(full.chapters[0]!.document.publishedAt).toBeTruthy();
+    expect(full.items.map((c) => c.sectionId)).toEqual([base.id, state.id, null]);
+    expect(full.items.map((c) => c.document.typeName)).toEqual(['article', 'tutorial', 'article']);
+    expect(full.items[0]!.document.author.username).toBe(author.username);
+    expect(full.items[0]!.document.publishedAt).toBeTruthy();
 
     // Deleting a section keeps its chapters, without a section.
-    await ok(await api(author, 'DELETE', `/api/v1/books/${book.id}/sections/${base.id}`));
-    const after = await ok<{ chapters: { id: string; sectionId: string | null }[] }>(
-      await api(author, 'GET', `/api/v1/books/${author.username}/${book.slug}`)
+    await ok(await api(author, 'DELETE', `/api/v1/trails/${trail.id}/sections/${base.id}`));
+    const after = await ok<{ items: { id: string; sectionId: string | null }[] }>(
+      await api(author, 'GET', `/api/v1/trails/${author.username}/${trail.slug}`)
     );
-    expect(after.chapters.find((c) => c.id === first.id)?.sectionId).toBeNull();
+    expect(after.items.find((c) => c.id === first.id)?.sectionId).toBeNull();
   });
 
-  it("rejects a section from another book and colors that aren't plain", async () => {
-    const a = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}a` }));
-    const b = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}b` }));
-    const other = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${b.id}/sections`, { title: 'B' }));
+  it("rejects a section from another trail and colors that aren't plain", async () => {
+    const a = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}a` }));
+    const b = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}b` }));
+    const other = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${b.id}/sections`, { title: 'B' }));
     const doc = await publishedDoc('cross');
 
-    const cross = await api(author, 'POST', `/api/v1/books/${a.id}/chapters`, { documentId: doc, sectionId: other.id });
+    const cross = await api(author, 'POST', `/api/v1/trails/${a.id}/items`, { documentId: doc, sectionId: other.id });
     expect(cross.statusCode).toBe(400);
 
     for (const color of ['url(https://x.test/a.png)', 'var(--x)', 'red', 'oklch(1 1 1) url(x)']) {
-      const bad = await api(author, 'POST', `/api/v1/books/${a.id}/sections`, { title: 'X', color });
+      const bad = await api(author, 'POST', `/api/v1/trails/${a.id}/sections`, { title: 'X', color });
       expect(bad.statusCode, color).toBe(400);
     }
   });
 
-  it("does not let another user add, edit or delete a book's sections", async () => {
-    const book = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}priv` }));
+  it("does not let another user add, edit or delete a trail's sections", async () => {
+    const trail = await ok<{ id: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}priv` }));
     const section = await ok<{ id: string }>(
-      await api(author, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'Minha' })
+      await api(author, 'POST', `/api/v1/trails/${trail.id}/sections`, { title: 'Minha' })
     );
     const denied = [
-      await api(intruder, 'POST', `/api/v1/books/${book.id}/sections`, { title: 'hijack' }),
-      await api(intruder, 'PATCH', `/api/v1/books/${book.id}/sections/${section.id}`, { title: 'hijack' }),
-      await api(intruder, 'DELETE', `/api/v1/books/${book.id}/sections/${section.id}`),
+      await api(intruder, 'POST', `/api/v1/trails/${trail.id}/sections`, { title: 'hijack' }),
+      await api(intruder, 'PATCH', `/api/v1/trails/${trail.id}/sections/${section.id}`, { title: 'hijack' }),
+      await api(intruder, 'DELETE', `/api/v1/trails/${trail.id}/sections/${section.id}`),
     ];
     for (const r of denied) expect([403, 404], r.body).toContain(r.statusCode);
   });
 
-  it('reads a published book without a session, and hides a private author\'s book', async () => {
+  it('reads a published trail without a session, and hides a private author\'s trail', async () => {
     const owner = await createAccount(`priv${Math.random().toString(36).slice(2, 6)}`);
     const doc = await ok<{ id: string }>(
       await api(owner, 'POST', '/api/v1/documents', {
@@ -209,21 +209,21 @@ describe('book sections', () => {
       })
     );
     await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
-    const book = await ok<{ id: string; slug: string }>(
-      await api(owner, 'POST', '/api/v1/books', { title: `${PREFIX}pub`, categoryId })
+    const trail = await ok<{ id: string; slug: string }>(
+      await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}pub`, categoryId })
     );
-    await ok(await api(owner, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: doc.id }));
-    await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
-    const url = `/api/v1/books/${owner.username}/${book.slug}`;
+    await ok(await api(owner, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: doc.id }));
+    await ok(await api(owner, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
+    const url = `/api/v1/trails/${owner.username}/${trail.slug}`;
 
-    const anonymous = await ok<{ chapters: { progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
-    expect(anonymous.chapters).toHaveLength(1);
+    const anonymous = await ok<{ items: { progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
+    expect(anonymous.items).toHaveLength(1);
     expect(anonymous.progress).toBeUndefined();
-    expect(anonymous.chapters[0]!.progress).toBeUndefined();
+    expect(anonymous.items[0]!.progress).toBeUndefined();
 
-    // Other book routes still need a session.
-    expect((await api(null, 'GET', '/api/v1/books/me')).statusCode).toBe(401);
-    expect((await api(null, 'POST', '/api/v1/books', { title: 'x' })).statusCode).toBe(401);
+    // Other trail routes still need a session.
+    expect((await api(null, 'GET', '/api/v1/trails/me')).statusCode).toBe(401);
+    expect((await api(null, 'POST', '/api/v1/trails', { title: 'x' })).statusCode).toBe(401);
 
     await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     expect((await api(null, 'GET', url)).statusCode).toBe(404);
@@ -232,49 +232,46 @@ describe('book sections', () => {
   });
 
   it('edits a published trail: insert, swap, move and remove chapters, and the owner reads drafts', async () => {
-    const book = await ok<{ id: string; slug: string }>(
-      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}edit`, categoryId })
+    const trail = await ok<{ id: string; slug: string }>(
+      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}edit`, categoryId })
     );
-    const draft = await ok<{ status: string; chapters: unknown[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
-    expect(draft).toMatchObject({ status: 'draft', chapters: [] });
-    expect([403, 404]).toContain((await api(intruder, 'GET', `/api/v1/books/${book.id}`)).statusCode);
+    const draft = await ok<{ status: string; items: unknown[] }>(await api(author, 'GET', `/api/v1/trails/${trail.id}`));
+    expect(draft).toMatchObject({ status: 'draft', items: [] });
+    expect([403, 404]).toContain((await api(intruder, 'GET', `/api/v1/trails/${trail.id}`)).statusCode);
 
     const [d1, d2, d3, d4] = [await publishedDoc('e1'), await publishedDoc('e2'), await publishedDoc('e3'), await publishedDoc('e4')];
-    const c1 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d1 }));
-    const c2 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d2 }));
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
+    const c1 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: d1 }));
+    const c2 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: d2 }));
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
 
     // Published: a reader stops on chapter 2.
-    await ok(await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${c2.id}`));
+    await ok(await api(intruder, 'PATCH', `/api/v1/trails/${trail.id}/progress/${c2.id}`));
 
     const order = async () =>
-      (await ok<{ chapters: { id: string; position: number }[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`)))
-        .chapters.map((c) => [c.id, c.position]);
+      (await ok<{ items: { id: string; position: number }[] }>(await api(author, 'GET', `/api/v1/trails/${trail.id}`)))
+        .items.map((c) => [c.id, c.position]);
 
-    const c3 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d3, position: 1 }));
+    const c3 = await ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: d3, position: 1 }));
     expect(await order()).toEqual([[c3.id, 1], [c1.id, 2], [c2.id, 3]]);
 
-    // A plain swap used to hit the (book, position) unique constraint.
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/reorder`, {
-      chapters: [{ id: c1.id, position: 1 }, { id: c3.id, position: 2 }, { id: c2.id, position: 3 }],
-    }));
+    // A plain swap used to hit the (trail, position) unique constraint.
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/reorder`, { items: [c1.id, c3.id, c2.id] }));
     expect(await order()).toEqual([[c1.id, 1], [c3.id, 2], [c2.id, 3]]);
-    const partial = await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/reorder`, { chapters: [{ id: c1.id, position: 2 }] });
+    const partial = await api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/reorder`, { items: [c1.id] });
     expect(partial.statusCode).toBe(400);
 
-    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${c2.id}`, { position: 1, introText: 'comece' }));
+    await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/${c2.id}`, { position: 1, introText: 'comece' }));
     expect(await order()).toEqual([[c2.id, 1], [c1.id, 2], [c3.id, 3]]);
 
-    // Removing the chapter the reader stopped on keeps the book readable for them.
-    await ok(await api(author, 'DELETE', `/api/v1/books/${book.id}/chapters/${c2.id}`));
+    // Removing the chapter the reader stopped on keeps the trail readable for them.
+    await ok(await api(author, 'DELETE', `/api/v1/trails/${trail.id}/items/${c2.id}`));
     expect(await order()).toEqual([[c1.id, 1], [c3.id, 2]]);
-    const forReader = await ok<{ progress?: { lastChapterId: string | null } }>(
-      await api(intruder, 'GET', `/api/v1/books/${author.username}/${book.slug}`)
+    const forReader = await ok<{ progress?: { lastItemId: string | null } }>(
+      await api(intruder, 'GET', `/api/v1/trails/${author.username}/${trail.slug}`)
     );
-    expect(forReader.progress?.lastChapterId).toBeNull();
+    expect(forReader.progress?.lastItemId).toBeNull();
 
-    await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d4 }));
+    await ok(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: d4 }));
     expect((await order()).map(([, p]) => p)).toEqual([1, 2, 3]);
   });
 });
-
