@@ -277,4 +277,40 @@ describe('trails', () => {
     await ok(await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId: d4 }));
     expect((await order()).map(([, p]) => p)).toEqual([1, 2, 3]);
   });
+
+  it("lists an author's published trails for their shelf, and hides a private author's", async () => {
+    const owner = await createAccount(`shelf${Math.random().toString(36).slice(2, 6)}`);
+    const doc = await ok<{ id: string }>(
+      await api(owner, 'POST', '/api/v1/documents', {
+        title: `${PREFIX}sdoc`, type: 'article', categoryId,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+      })
+    );
+    await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
+    const published = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}shelf`, categoryId, code: 'TRL-009' }));
+    await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/sections`, { title: 'A', color: '#112233' }));
+    await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/items`, { documentId: doc.id }));
+    await ok(await api(owner, 'PATCH', `/api/v1/trails/${published.id}/publish`));
+    await ok(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}draft-shelf` }));
+
+    const shelf = await ok<{ author: { username: string }; trails: { id: string; code: string; itemCount: number; colors: string[] }[] }>(
+      await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)
+    );
+    expect(shelf.author.username).toBe(owner.username);
+    expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-009', itemCount: 1, colors: ['#112233'] })]);
+    expect(shelf.trails[0]).toMatchObject({ sections: [{ title: 'A', color: '#112233' }] });
+    expect(shelf.trails[0]).not.toHaveProperty('progress');
+
+    // A signed-in reader who opened the document sees their progress.
+    const items = (await ok<{ items: { id: string }[] }>(await api(owner, 'GET', `/api/v1/trails/${published.id}`))).items;
+    await ok(await api(intruder, 'PATCH', `/api/v1/trails/${published.id}/progress/${items[0]!.id}`));
+    const mine = await ok<{ trails: { progress?: { read: number; lastSlug: string | null } }[] }>(
+      await api(intruder, 'GET', `/api/v1/trails?author=${owner.username}`)
+    );
+    expect(mine.trails[0]!.progress).toEqual({ read: 1, lastSlug: expect.any(String) });
+
+    await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
+    expect((await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(404);
+    expect((await api(owner, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(200);
+  });
 });

@@ -293,6 +293,95 @@ export async function listMyTrails(authorId: string): Promise<TrailCard[]> {
 
 /* Reading */
 
+export interface ShelfTrail {
+  id: string;
+  title: string;
+  description: string | null;
+  slug: string;
+  code: string | null;
+  itemCount: number;
+  /** Tab colors in order, for the spine. */
+  colors: string[];
+  /** Tabs in order (title and color), for the panel beside the cover. */
+  sections: { title: string; color: string | null }[];
+  /** The signed-in reader's progress: documents read and where they stopped. */
+  progress?: { read: number; lastSlug: string | null };
+  updatedAt: Date;
+}
+
+/**
+ * An author's published trails, for their shelf. A private author's shelf is
+ * a 404 for anyone but them and accepted followers.
+ * @param username - The author's username
+ * @param profileId - The viewer's profile ID, when signed in
+ */
+export async function listAuthorTrails(username: string, profileId?: string): Promise<{ author: Person; trails: ShelfTrail[] }> {
+  const [author] = await db
+    .select({ id: profiles.id, username: profiles.username, displayName: profiles.displayName, avatarUrl: profiles.avatarUrl, isPrivate: profiles.isPrivate })
+    .from(profiles)
+    .innerJoin(users, eq(profiles.userId, users.id))
+    .where(and(matchUsername(profiles.username, username), isNull(profiles.deletedAt), isNull(users.deletedAt)))
+    .limit(1);
+  if (!author || !(await canViewAuthor(author.id, author.isPrivate, profileId))) {
+    throw new NotFoundError('Profile not found');
+  }
+  const rows = await db
+    .select({
+      id: trails.id,
+      title: trails.title,
+      description: trails.description,
+      slug: trails.slug,
+      code: trails.code,
+      updatedAt: trails.updatedAt,
+      itemCount: sql<number>`(select count(*)::int from trail_items ti join documents d on d.id = ti.document_id where ti.trail_id = "trails"."id" and d.status = 'published' and d.deleted_at is null)`,
+    })
+    .from(trails)
+    .where(and(eq(trails.authorId, author.id), eq(trails.status, 'published'), isNull(trails.deletedAt)))
+    .orderBy(sql`${trails.updatedAt} desc`);
+  const ids = rows.map((r) => r.id);
+  const tabs = ids.length
+    ? await db
+        .select({ trailId: trailSections.trailId, title: trailSections.title, color: trailSections.color })
+        .from(trailSections)
+        .where(inArray(trailSections.trailId, ids))
+        .orderBy(asc(trailSections.position))
+    : [];
+
+  const progress = new Map<string, { read: number; lastSlug: string | null }>();
+  if (profileId && ids.length) {
+    const reads = await db
+      .select({ trailId: trailItems.trailId, read: sql<number>`count(*)::int` })
+      .from(trailItemProgress)
+      .innerJoin(trailItems, eq(trailItemProgress.itemId, trailItems.id))
+      .where(and(eq(trailItemProgress.profileId, profileId), eq(trailItemProgress.isRead, true), inArray(trailItems.trailId, ids)))
+      .groupBy(trailItems.trailId);
+    const lasts = await db
+      .select({ trailId: trailProgress.trailId, slug: documents.slug })
+      .from(trailProgress)
+      .innerJoin(trailItems, eq(trailProgress.lastItemId, trailItems.id))
+      .innerJoin(documents, eq(trailItems.documentId, documents.id))
+      .where(and(eq(trailProgress.profileId, profileId), inArray(trailProgress.trailId, ids)));
+    for (const id of ids) {
+      const read = reads.find((r) => r.trailId === id)?.read ?? 0;
+      const lastSlug = lasts.find((l) => l.trailId === id)?.slug ?? null;
+      if (read || lastSlug) progress.set(id, { read, lastSlug });
+    }
+  }
+
+  return {
+    author: { username: author.username, displayName: author.displayName, avatarUrl: author.avatarUrl },
+    trails: rows.map((r) => {
+      const own = tabs.filter((t) => t.trailId === r.id);
+      return {
+        ...r,
+        colors: own.flatMap((t) => (t.color ? [t.color] : [])),
+        sections: own.map(({ title, color }) => ({ title, color })),
+        progress: progress.get(r.id),
+      };
+    }),
+  };
+}
+
 /** A published trail; a private author's is a 404 for anyone but them and accepted followers. */
 export function getPublicTrail(username: string, slug: string, profileId?: string): Promise<TrailFull> {
   return loadTrail(
