@@ -1,4 +1,4 @@
-import { eq, and, isNull, desc, count, sql, type SQL } from 'drizzle-orm';
+import { eq, and, isNull, desc, count, inArray, sql, type SQL } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import {
@@ -227,6 +227,86 @@ export interface BookFull {
   }[];
   progress?: {
     lastChapterId: string | null;
+  };
+}
+
+export interface ShelfBook {
+  id: string;
+  title: string;
+  description: string | null;
+  slug: string;
+  coverImageUrl: string | null;
+  chapterCount: number;
+  category: { name: string; slug: string } | null;
+  /** The signed-in reader's progress: chapters read and where they stopped. */
+  progress?: { read: number; lastChapterId: string | null };
+  updatedAt: Date;
+}
+
+/**
+ * An author's published books, for their shelf. A private author's shelf is
+ * a 404 for anyone but them and accepted followers.
+ * @param username - The author's username
+ * @param profileId - The viewer's profile ID, when signed in
+ */
+export async function listAuthorBooks(
+  username: string,
+  profileId?: string
+): Promise<{ author: BookFull['author']; books: ShelfBook[] }> {
+  const [author] = await db
+    .select({ id: profiles.id, username: profiles.username, displayName: profiles.displayName, avatarUrl: profiles.avatarUrl, isPrivate: profiles.isPrivate })
+    .from(profiles)
+    .innerJoin(users, eq(profiles.userId, users.id))
+    .where(and(matchUsername(profiles.username, username), isNull(profiles.deletedAt), isNull(users.deletedAt)))
+    .limit(1);
+  if (!author || !(await canViewAuthor(author.id, author.isPrivate, profileId))) {
+    throw new NotFoundError('Profile not found');
+  }
+  const rows = await db
+    .select({
+      id: books.id,
+      title: books.title,
+      description: books.description,
+      slug: books.slug,
+      coverImageUrl: books.coverImageUrl,
+      updatedAt: books.updatedAt,
+      categoryName: categories.name,
+      categorySlug: categories.slug,
+      chapterCount: sql<number>`(select count(*)::int from book_chapters bc join documents d on d.id = bc.document_id where bc.book_id = "books"."id" and d.status = 'published' and d.deleted_at is null)`,
+    })
+    .from(books)
+    .leftJoin(bookCategory, eq(bookCategory.bookId, books.id))
+    .leftJoin(categories, eq(bookCategory.categoryId, categories.id))
+    .where(and(eq(books.authorId, author.id), eq(books.status, 'published'), isNull(books.deletedAt)))
+    .orderBy(desc(books.updatedAt));
+  const ids = rows.map((r) => r.id);
+
+  const progress = new Map<string, { read: number; lastChapterId: string | null }>();
+  if (profileId && ids.length) {
+    const reads = await db
+      .select({ bookId: bookChapters.bookId, read: sql<number>`count(*)::int` })
+      .from(bookChapterProgress)
+      .innerJoin(bookChapters, eq(bookChapterProgress.chapterId, bookChapters.id))
+      .where(and(eq(bookChapterProgress.profileId, profileId), eq(bookChapterProgress.isRead, true), inArray(bookChapters.bookId, ids)))
+      .groupBy(bookChapters.bookId);
+    const lasts = await db
+      .select({ bookId: bookProgress.bookId, lastChapterId: bookProgress.lastChapterId })
+      .from(bookProgress)
+      .where(and(eq(bookProgress.profileId, profileId), inArray(bookProgress.bookId, ids)));
+    for (const id of ids) {
+      const read = reads.find((r) => r.bookId === id)?.read ?? 0;
+      const lastChapterId = lasts.find((l) => l.bookId === id)?.lastChapterId ?? null;
+      if (read || lastChapterId) progress.set(id, { read, lastChapterId });
+    }
+  }
+
+  return {
+    author: { username: author.username, displayName: author.displayName, avatarUrl: author.avatarUrl },
+    books: rows.map(({ categoryName, categorySlug, ...r }) => ({
+      ...r,
+      category: categoryName && categorySlug ? { name: categoryName, slug: categorySlug } : null,
+      progress: progress.get(r.id),
+    })),
   };
 }
 

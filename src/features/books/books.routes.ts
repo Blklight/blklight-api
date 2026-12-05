@@ -23,6 +23,7 @@ import {
   getPublicBookFeed,
   getPublicBook,
   getOwnBook,
+  listAuthorBooks,
   updateProgress,
 } from './books.service';
 import { profiles } from '../profiles/profiles.schema';
@@ -44,8 +45,9 @@ export default async function bookRoutes(app: FastifyInstance) {
   });
 
   app.get('/', {
+    config: { publicRead: true },
     schema: {
-      summary: 'Get public book feed (requires auth)',
+      summary: "Public book feed (requires auth); with ?author=, that author's published books for their shelf (session optional)",
       tags: ['books'],
       querystring: toJsonSchema(bookFeedQuerySchema),
       response: {
@@ -68,8 +70,22 @@ export default async function bookRoutes(app: FastifyInstance) {
       },
     },
   }, async (request: FastifyRequest<{
-    Querystring: { cursor?: string; limit?: number; category?: string; tag?: string; q?: string; sort?: string }
+    Querystring: { author?: string; cursor?: string; limit?: number; category?: string; tag?: string; q?: string; sort?: string }
   }>, reply: FastifyReply) => {
+    if (request.query.author) {
+      let profileId: string | undefined;
+      try {
+        await request.jwtVerify();
+        profileId = await resolveProfileIdFromUserId(request.user.userId);
+      } catch {
+        profileId = undefined;
+      }
+      const shelf = await listAuthorBooks(request.query.author, profileId);
+      reply.send({ data: shelf, error: null, message: 'Books retrieved' });
+      return;
+    }
+    await app.authenticate(request, reply);
+    if (reply.sent) return;
     const parsed = bookFeedQuerySchema.parse(request.query);
     const result = await getPublicBookFeed(parsed);
 

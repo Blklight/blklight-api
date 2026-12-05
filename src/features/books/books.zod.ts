@@ -57,6 +57,7 @@ export const updateTocSchema = z.object({
 });
 
 export const bookFeedQuerySchema = z.object({
+  author: z.string().min(1).optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20).optional(),
   category: z.string().optional(),

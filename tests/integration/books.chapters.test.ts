@@ -194,4 +194,40 @@ describe('book chapters and reading', () => {
     await ok(await api(author, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: d4 }));
     expect((await order()).map(([, p]) => p)).toEqual([1, 2, 3]);
   });
+
+  it("lists an author's published books for their shelf, with the reader's progress", async () => {
+    const owner = await createAccount(`shelf${Math.random().toString(36).slice(2, 6)}`);
+    const doc = await ok<{ id: string }>(
+      await api(owner, 'POST', '/api/v1/documents', {
+        title: `${PREFIX}sdoc`,
+        type: 'article',
+        categoryId,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+      })
+    );
+    await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
+    const book = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/books', { title: `${PREFIX}shelf`, categoryId }));
+    const chapter = await ok<{ id: string }>(await api(owner, 'POST', `/api/v1/books/${book.id}/chapters`, { documentId: doc.id }));
+    await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
+    await ok(await api(owner, 'POST', '/api/v1/books', { title: `${PREFIX}draft-shelf` }));
+
+    const url = `/api/v1/books?author=${owner.username}`;
+    const shelf = await ok<{ author: { username: string }; books: { id: string }[] }>(await api(null, 'GET', url));
+    expect(shelf.author.username).toBe(owner.username);
+    expect(shelf.books).toEqual([
+      expect.objectContaining({ id: book.id, chapterCount: 1, category: { name: `${PREFIX}Category`, slug: `${PREFIX}category` } }),
+    ]);
+    expect(shelf.books[0]).not.toHaveProperty('progress');
+
+    // Without ?author= the feed still needs a session.
+    expect((await api(null, 'GET', '/api/v1/books')).statusCode).toBe(401);
+
+    await ok(await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${chapter.id}`));
+    const mine = await ok<{ books: { progress?: unknown }[] }>(await api(intruder, 'GET', url));
+    expect(mine.books[0]!.progress).toEqual({ read: 1, lastChapterId: chapter.id });
+
+    await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
+    expect((await api(null, 'GET', url)).statusCode).toBe(404);
+    expect((await api(owner, 'GET', url)).statusCode).toBe(200);
+  });
 });

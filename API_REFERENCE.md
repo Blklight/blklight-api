@@ -46,6 +46,7 @@ Get a paginated feed of published documents.
 | author | string | - | Filter by author's username |
 | q | string | - | Search in title and abstract (max 100 chars) |
 | sort | string | recent | Sort order: "recent" or "popular" |
+| author | string | - | Username. Switches to that author's shelf, session optional: `{ author, books: [{ id, title, description, slug, coverImageUrl, chapterCount, category: { name, slug } \| null, progress?, updatedAt }] }`. Only published books; `progress` (`{ read, lastChapterId }`) only for a signed-in reader who has started the book. A private author's shelf is a `404` for anyone but them and accepted followers. The other parameters are ignored |
 | category | string | - | Filter by category slug |
 | tag | string | - | Filter by tag slug |
 
@@ -1654,7 +1655,7 @@ Submit an answer to an exercise.
 
 ## Books
 
-> **Note:** All book routes require authentication. Books are not publicly accessible.
+> **Note:** Book routes require authentication, except reading a published book (`GET /api/v1/books/:username/:slug`) and an author's shelf (`GET /api/v1/books?author=`), where the session is optional.
 
 ### GET /api/v1/books
 
