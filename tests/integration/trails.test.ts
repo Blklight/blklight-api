@@ -298,6 +298,16 @@ describe('trails', () => {
     );
     expect(shelf.author.username).toBe(owner.username);
     expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-009', itemCount: 1, colors: ['#112233'] })]);
+    expect(shelf.trails[0]).toMatchObject({ sections: [{ title: 'A', color: '#112233' }] });
+    expect(shelf.trails[0]).not.toHaveProperty('progress');
+
+    // A signed-in reader who opened the document sees their progress.
+    const items = (await ok<{ items: { id: string }[] }>(await api(owner, 'GET', `/api/v1/trails/${published.id}`))).items;
+    await ok(await api(intruder, 'PATCH', `/api/v1/trails/${published.id}/progress/${items[0]!.id}`));
+    const mine = await ok<{ trails: { progress?: { read: number; lastSlug: string | null } }[] }>(
+      await api(intruder, 'GET', `/api/v1/trails?author=${owner.username}`)
+    );
+    expect(mine.trails[0]!.progress).toEqual({ read: 1, lastSlug: expect.any(String) });
 
     await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     expect((await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(404);

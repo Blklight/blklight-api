@@ -2091,7 +2091,7 @@ Headings come from each document's content on read. Items whose document was unp
 
 | Method | Endpoint | Auth | Notes |
 |---|---|---|---|
-| GET | /api/v1/trails?author=:username | Optional | The author's published trails for their shelf: `{ author, trails: [{ id, title, slug, code, itemCount, colors, updatedAt }] }`. `colors` are the tab colors in order. A private author's shelf is a `404` for anyone but them and accepted followers |
+| GET | /api/v1/trails?author=:username | Optional | The author's published trails for their shelf: `{ author, trails: [{ id, title, description, slug, code, itemCount, colors, sections: [{ title, color }], progress?, updatedAt }] }`. `colors` are the tab colors in order; `progress` (`{ read, lastSlug }`) only for a signed-in reader who has started the trail. A private author's shelf is a `404` for anyone but them and accepted followers |
 | GET | /api/v1/trails/:username/:slug | Optional | Published trail. A private author's trail is a `404` for anyone but the author and accepted followers |
 | GET | /api/v1/trails/me | Yes | The author's trails (`id, title, slug, status, code, itemCount, updatedAt`) |
 | POST | /api/v1/trails | Yes | `{ title, description?, code?, categoryId? }`. Draft. `code`: letters, digits, hyphens, max 20 |

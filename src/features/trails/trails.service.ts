@@ -296,11 +296,16 @@ export async function listMyTrails(authorId: string): Promise<TrailCard[]> {
 export interface ShelfTrail {
   id: string;
   title: string;
+  description: string | null;
   slug: string;
   code: string | null;
   itemCount: number;
   /** Tab colors in order, for the spine. */
   colors: string[];
+  /** Tabs in order (title and color), for the panel beside the cover. */
+  sections: { title: string; color: string | null }[];
+  /** The signed-in reader's progress: documents read and where they stopped. */
+  progress?: { read: number; lastSlug: string | null };
   updatedAt: Date;
 }
 
@@ -324,6 +329,7 @@ export async function listAuthorTrails(username: string, profileId?: string): Pr
     .select({
       id: trails.id,
       title: trails.title,
+      description: trails.description,
       slug: trails.slug,
       code: trails.code,
       updatedAt: trails.updatedAt,
@@ -332,19 +338,47 @@ export async function listAuthorTrails(username: string, profileId?: string): Pr
     .from(trails)
     .where(and(eq(trails.authorId, author.id), eq(trails.status, 'published'), isNull(trails.deletedAt)))
     .orderBy(sql`${trails.updatedAt} desc`);
-  const colors = rows.length
+  const ids = rows.map((r) => r.id);
+  const tabs = ids.length
     ? await db
-        .select({ trailId: trailSections.trailId, color: trailSections.color })
+        .select({ trailId: trailSections.trailId, title: trailSections.title, color: trailSections.color })
         .from(trailSections)
-        .where(inArray(trailSections.trailId, rows.map((r) => r.id)))
+        .where(inArray(trailSections.trailId, ids))
         .orderBy(asc(trailSections.position))
     : [];
+
+  const progress = new Map<string, { read: number; lastSlug: string | null }>();
+  if (profileId && ids.length) {
+    const reads = await db
+      .select({ trailId: trailItems.trailId, read: sql<number>`count(*)::int` })
+      .from(trailItemProgress)
+      .innerJoin(trailItems, eq(trailItemProgress.itemId, trailItems.id))
+      .where(and(eq(trailItemProgress.profileId, profileId), eq(trailItemProgress.isRead, true), inArray(trailItems.trailId, ids)))
+      .groupBy(trailItems.trailId);
+    const lasts = await db
+      .select({ trailId: trailProgress.trailId, slug: documents.slug })
+      .from(trailProgress)
+      .innerJoin(trailItems, eq(trailProgress.lastItemId, trailItems.id))
+      .innerJoin(documents, eq(trailItems.documentId, documents.id))
+      .where(and(eq(trailProgress.profileId, profileId), inArray(trailProgress.trailId, ids)));
+    for (const id of ids) {
+      const read = reads.find((r) => r.trailId === id)?.read ?? 0;
+      const lastSlug = lasts.find((l) => l.trailId === id)?.slug ?? null;
+      if (read || lastSlug) progress.set(id, { read, lastSlug });
+    }
+  }
+
   return {
     author: { username: author.username, displayName: author.displayName, avatarUrl: author.avatarUrl },
-    trails: rows.map((r) => ({
-      ...r,
-      colors: colors.filter((c) => c.trailId === r.id && c.color).map((c) => c.color as string),
-    })),
+    trails: rows.map((r) => {
+      const own = tabs.filter((t) => t.trailId === r.id);
+      return {
+        ...r,
+        colors: own.flatMap((t) => (t.color ? [t.color] : [])),
+        sections: own.map(({ title, color }) => ({ title, color })),
+        progress: progress.get(r.id),
+      };
+    }),
   };
 }
 
