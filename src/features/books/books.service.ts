@@ -387,6 +387,7 @@ export async function publishBook(authorId: string, id: string): Promise<Book> {
     .set({
       status: 'published',
       authorship,
+      publishedAt: existing.publishedAt ?? now,
       updatedAt: now,
     })
     .where(eq(books.id, id));

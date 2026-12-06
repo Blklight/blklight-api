@@ -134,8 +134,15 @@ describe('book chapters and reading', () => {
     await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
     const url = `/api/v1/books/${owner.username}/${book.slug}`;
 
-    const anonymous = await ok<{ chapters: { kind: string; progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
+    const anonymous = await ok<{
+      chapters: { kind: string; progress?: unknown }[];
+      progress?: unknown;
+      publishedAt: string | null;
+      updatedAt: string;
+    }>(await api(null, 'GET', url));
     expect(anonymous.chapters.map((c) => c.kind)).toEqual(['toc', 'chapter']);
+    expect(anonymous.publishedAt).toBeTruthy();
+    expect(Date.parse(anonymous.updatedAt)).toBeGreaterThanOrEqual(Date.parse(anonymous.publishedAt!));
     expect(anonymous.progress).toBeUndefined();
     expect(anonymous.chapters[1]!.progress).toBeUndefined();
 

@@ -20,6 +20,8 @@ export const books = pgTable('books', {
   slug: text('slug').notNull(),
   toc: jsonb('toc'),
   authorship: jsonb('authorship'),
+  /** First publication; kept when the book is unpublished and published again. */
+  publishedAt: timestamp('published_at'),
   deletedAt: timestamp('deleted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

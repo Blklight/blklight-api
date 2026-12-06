@@ -1661,6 +1661,8 @@ Submit an answer to an exercise.
 
 > **Sections:** a book is an ordered list of sections, returned as `chapters` (the routes and the table keep that name). Each has a `kind`: `dedication`, `epigraph`, `preface`, `toc`, `chapter`, `afterword`, `acknowledgements` or `about`, plus `title`, `content` (its own text as TipTap JSON) and `document`. Only a `chapter` may point at a published document instead of holding its own text (`content: null`, `document: {...}`); every other section has `document: null`. The `toc` (contents page) holds neither and is filled by the reader; a new book starts with one at position 1, and there is at most one. `chapterCount` and reading progress count chapters only.
 >
+> **Dates** (a full book, public or the owner's): `publishedAt` is the first publication (`null` until then; republishing keeps it); `updatedAt` is the latest change to the book or any of its sections.
+>
 > **`coverStyle`** (books, cards, shelf): `null` or an object with `mode` (required: `model | plain | image`) and optional fields. Colours are `#rrggbb`. Unknown keys are dropped.
 >
 > | Field | Values | Used by |

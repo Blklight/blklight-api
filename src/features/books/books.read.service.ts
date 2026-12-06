@@ -212,6 +212,10 @@ export interface BookFull {
   tags: { id: string; name: string; slug: string }[];
   toc: unknown;
   authorship: Authorship | null;
+  /** First publication; null while the book was never published. */
+  publishedAt: Date | null;
+  /** The latest change to the book or any of its sections. */
+  updatedAt: Date;
   /** The book's sections in reading order (named for the chapters they began as). */
   chapters: {
     id: string;
@@ -370,6 +374,8 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
       authorship: books.authorship,
+      publishedAt: books.publishedAt,
+      updatedAt: books.updatedAt,
       toc: books.toc,
       authorId: profiles.id,
       authorIsPrivate: profiles.isPrivate,
@@ -410,6 +416,7 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       position: bookChapters.position,
       introText: bookChapters.introText,
       outroText: bookChapters.outroText,
+      updatedAt: bookChapters.updatedAt,
       documentId: documents.id,
       documentTitle: documents.title,
       documentAbstract: documents.abstract,
@@ -483,6 +490,11 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
     tags,
     toc: book.toc,
     authorship: stripLegacyUserHash(book.authorship),
+    publishedAt: book.publishedAt,
+    updatedAt: chapters.reduce(
+      (latest, c) => (c.updatedAt > latest ? c.updatedAt : latest),
+      book.updatedAt
+    ),
     chapters: chapters.map((c) => ({
       id: c.id,
       kind: c.kind,
