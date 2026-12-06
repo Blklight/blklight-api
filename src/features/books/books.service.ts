@@ -196,6 +196,7 @@ export async function createBook(authorId: string, data: CreateBookInput): Promi
       description: data.description ?? null,
       coverImageUrl: data.coverImageUrl ?? null,
       coverStyle: data.coverStyle ?? null,
+      face: data.face ?? 'serif',
       slug,
       status: 'draft',
       createdAt: now,
@@ -265,6 +266,10 @@ export async function updateBook(authorId: string, id: string, data: UpdateBookI
 
   if (data.coverStyle !== undefined) {
     updates.coverStyle = data.coverStyle;
+  }
+
+  if (data.face !== undefined) {
+    updates.face = data.face;
   }
 
   await db
@@ -432,6 +437,7 @@ export interface BookCard {
   description: string | null;
   coverImageUrl: string | null;
   coverStyle: unknown;
+  face: string;
   slug: string;
   status: string;
   author: {
@@ -466,6 +472,7 @@ export async function getMyBooks(authorId: string): Promise<BookCard[]> {
       updatedAt: books.updatedAt,
       createdAt: books.createdAt,
       coverStyle: books.coverStyle,
+      face: books.face,
       chapterCount,
     })
     .from(books)
@@ -492,6 +499,7 @@ export async function getMyBooks(authorId: string): Promise<BookCard[]> {
       description: r.description,
       coverImageUrl: r.coverImageUrl,
       coverStyle: r.coverStyle,
+      face: r.face,
       slug: r.slug,
       status: r.status,
       author: {

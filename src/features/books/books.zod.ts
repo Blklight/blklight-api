@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { httpUrlSchema } from '../../utils/url';
-import { SECTION_KINDS } from './books.schema';
+import { BOOK_FACES, SECTION_KINDS } from './books.schema';
 
 export const headingSchema = z.object({
   level: z.number().int().min(1).max(6),
@@ -15,11 +15,23 @@ export const tocItemSchema = z.object({
 });
 
 /** How the cover is drawn: title placement and face, colours, image treatment. */
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Colour must be #rrggbb');
+
 export const coverStyleSchema = z.object({
+  mode: z.enum(['model', 'plain', 'image']),
+  model: z.enum(['typographic', 'frame', 'band', 'pattern']).optional(),
+  face: z.enum(BOOK_FACES).optional(),
+  background: hex.optional(),
+  accent: hex.optional(),
+  uppercase: z.boolean().optional(),
+  ornament: z.enum(['fleuron', 'diamond', 'star', 'none']).optional(),
+  bandDirection: z.enum(['horizontal', 'diagonal']).optional(),
+  bandAt: z.number().int().min(10).max(90).optional(),
+  pattern: z.enum(['circles', 'grid', 'stripes']).optional(),
+  seed: z.number().int().min(0).max(2 ** 31).optional(),
+  wrap: z.boolean().optional(),
   layout: z.enum(['top', 'center', 'bottom']).optional(),
   align: z.enum(['left', 'center']).optional(),
-  face: z.enum(['crimson', 'garamond', 'mono']).optional(),
-  palette: z.enum(['oxblood', 'ink', 'forest', 'ochre', 'paper']).optional(),
   shade: z.enum(['none', 'soft', 'strong']).optional(),
   filter: z.enum(['none', 'grayscale', 'sepia']).optional(),
   focus: z
@@ -35,6 +47,7 @@ export const createBookSchema = z.object({
   description: z.string().max(500).nullable().optional(),
   coverImageUrl: httpUrlSchema().nullable().optional(),
   coverStyle: coverStyleSchema.nullable().optional(),
+  face: z.enum(BOOK_FACES).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens').max(100).optional(),
   categoryId: z.string().cuid2().nullable().optional(),
   tags: z.array(z.string().max(30)).max(5).optional(),
@@ -45,6 +58,7 @@ export const updateBookSchema = z.object({
   description: z.string().max(500).nullable().optional(),
   coverImageUrl: httpUrlSchema().nullable().optional(),
   coverStyle: coverStyleSchema.nullable().optional(),
+  face: z.enum(BOOK_FACES).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens').max(100).optional(),
   categoryId: z.string().cuid2().nullable().optional(),
   tags: z.array(z.string().max(30)).max(5).optional(),

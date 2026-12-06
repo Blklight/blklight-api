@@ -287,13 +287,21 @@ describe('book chapters and reading', () => {
     await ok(await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${chapter.id}`));
   });
 
-  it('keeps how the cover is drawn', async () => {
-    const style = { layout: 'bottom', align: 'center', face: 'mono', palette: 'ink', shade: 'soft', filter: 'sepia', focus: 'top' };
-    const book = await ok<{ id: string }>(
-      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}cover`, coverStyle: style })
+  it("keeps the book's face and the new cover style", async () => {
+    const book = await ok<{ id: string; face: string }>(
+      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}cover` })
     );
-    expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toEqual(style);
-    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { face: 'comic' } })).statusCode).toBe(400);
+    expect(book.face).toBe('serif');
+    const style = { mode: 'model', model: 'band', background: '#1b1f2a', accent: '#e0902f', bandDirection: 'diagonal', bandAt: 40 };
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { face: 'mono', coverStyle: style }));
+    const read = await ok<{ face: string; coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
+    expect(read.face).toBe('mono');
+    expect(read.coverStyle).toEqual(style);
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { mode: 'plain', palette: 'ink' } }));
+    expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toEqual({ mode: 'plain' });
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { background: '#ffffff' } })).statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { mode: 'plain', background: 'red' } })).statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { face: 'comic' })).statusCode).toBe(400);
     await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: null }));
     expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toBeNull();
   });

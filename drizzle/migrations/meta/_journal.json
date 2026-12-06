@@ -218,6 +218,13 @@
       "when": 1796565138938,
       "tag": "0034_tidy_lily_hollister",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796579197978,
+      "tag": "0035_futuristic_hellcat",
+      "breakpoints": true
     }
   ]
 }

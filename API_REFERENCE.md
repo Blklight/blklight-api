@@ -1101,6 +1101,7 @@ Create a new document.
 | content | object | No | TipTap JSON content |
 | coverImageUrl | string | No | Valid URL |
 | coverStyle | object \| null | No | How the cover is drawn (see Books note) |
+| face | `serif \| sans \| mono` | No | Book typeface (default `serif`) |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
 | categoryId | string | No | Category ID (required on publish) |
 | tags | string[] | No | Tag names (max 5) |
@@ -1660,7 +1661,20 @@ Submit an answer to an exercise.
 
 > **Sections:** a book is an ordered list of sections, returned as `chapters` (the routes and the table keep that name). Each has a `kind`: `dedication`, `epigraph`, `preface`, `toc`, `chapter`, `afterword`, `acknowledgements` or `about`, plus `title`, `content` (its own text as TipTap JSON) and `document`. Only a `chapter` may point at a published document instead of holding its own text (`content: null`, `document: {...}`); every other section has `document: null`. The `toc` (contents page) holds neither and is filled by the reader; a new book starts with one at position 1, and there is at most one. `chapterCount` and reading progress count chapters only.
 >
-> **`coverStyle`** (books, cards, shelf): `null` or `{ layout?: top|center|bottom, align?: left|center, face?: crimson|garamond|mono, palette?: oxblood|ink|forest|ochre|paper, shade?: none|soft|strong, filter?: none|grayscale|sepia, focus?: top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right }`; unknown keys are rejected.
+> **`coverStyle`** (books, cards, shelf): `null` or an object with `mode` (required: `model | plain | image`) and optional fields. Colours are `#rrggbb`. Unknown keys are dropped.
+>
+> | Field | Values | Used by |
+> |---|---|---|
+> | `model` | `typographic \| frame \| band \| pattern` | `mode: model` |
+> | `face` | `serif \| sans \| mono` | all |
+> | `background`, `accent` | `#rrggbb` | model, plain |
+> | `uppercase` | boolean | typographic |
+> | `ornament` | `fleuron \| diamond \| star \| none` | frame |
+> | `bandDirection`, `bandAt` | `horizontal \| diagonal`; 10–90 (% of height) | band |
+> | `pattern`, `seed` | `circles \| grid \| stripes`; integer 0–2^31 | pattern |
+> | `wrap`, `layout`, `align`, `shade`, `filter`, `focus` | boolean; `top\|center\|bottom`; `left\|center`; `none\|soft\|strong`; `none\|grayscale\|sepia`; 9 positions | image |
+>
+> **`face`** (books, cards, shelf): the book's typeface in the reader and editor, `serif` (default) `| sans | mono`. Accepted on create and update.
 
 ### GET /api/v1/books
 

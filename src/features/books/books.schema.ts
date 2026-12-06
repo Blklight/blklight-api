@@ -5,6 +5,9 @@ import { documents } from '../documents/documents.schema';
 import { categories } from '../categories/categories.schema';
 import { tags } from '../tags/tags.schema';
 
+/** The book's typeface, in the reader and the editor. */
+export const BOOK_FACES = ['serif', 'sans', 'mono'] as const;
+
 export const books = pgTable('books', {
   id: text('id').primaryKey(),
   authorId: text('author_id').notNull().references(() => profiles.id),
@@ -13,6 +16,7 @@ export const books = pgTable('books', {
   description: text('description'),
   coverImageUrl: text('cover_image_url'),
   coverStyle: jsonb('cover_style'),
+  face: text('face').default('serif').notNull(),
   slug: text('slug').notNull(),
   toc: jsonb('toc'),
   authorship: jsonb('authorship'),
@@ -21,6 +25,7 @@ export const books = pgTable('books', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
   authorSlugUnique: unique().on(table.authorId, table.slug),
+  faceCheck: check('books_face', sql`${table.face} in ('serif', 'sans', 'mono')`),
 }));
 
 /** What a section of the book is; front matter, the contents, chapters, back matter. */

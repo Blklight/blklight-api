@@ -96,6 +96,7 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
       updatedAt: books.updatedAt,
       createdAt: books.createdAt,
       coverStyle: books.coverStyle,
+      face: books.face,
       chapterCount: chapterCount,
     })
     .from(books)
@@ -122,6 +123,7 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
         updatedAt: books.updatedAt,
         createdAt: books.createdAt,
         coverStyle: books.coverStyle,
+        face: books.face,
       chapterCount: chapterCount,
       })
       .from(books)
@@ -160,6 +162,7 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
       description: r.description,
       coverImageUrl: r.coverImageUrl,
       coverStyle: r.coverStyle,
+      face: r.face,
       slug: r.slug,
       status: r.status,
       author: {
@@ -197,6 +200,7 @@ export interface BookFull {
   description: string | null;
   coverImageUrl: string | null;
   coverStyle: unknown;
+  face: string;
   slug: string;
   status: string;
   author: {
@@ -250,6 +254,7 @@ export interface ShelfBook {
   slug: string;
   coverImageUrl: string | null;
   coverStyle: unknown;
+  face: string;
   chapterCount: number;
   category: { name: string; slug: string } | null;
   /** The signed-in reader's progress: chapters read and where they stopped. */
@@ -287,6 +292,7 @@ export async function listAuthorBooks(
       categoryName: categories.name,
       categorySlug: categories.slug,
       coverStyle: books.coverStyle,
+      face: books.face,
       chapterCount: sql<number>`(select count(*)::int from book_chapters bc left join documents d on d.id = bc.document_id where bc.book_id = "books"."id" and bc.kind = 'chapter' and (bc.document_id is null or (d.status = 'published' and d.deleted_at is null)))`,
     })
     .from(books)
@@ -357,6 +363,7 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       description: books.description,
       coverImageUrl: books.coverImageUrl,
       coverStyle: books.coverStyle,
+      face: books.face,
       slug: books.slug,
       status: books.status,
       username: profiles.username,
@@ -464,6 +471,7 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
     description: book.description,
     coverImageUrl: book.coverImageUrl,
     coverStyle: book.coverStyle,
+    face: book.face,
     slug: book.slug,
     status: book.status,
     author: {
