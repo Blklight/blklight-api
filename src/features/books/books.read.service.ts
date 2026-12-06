@@ -27,6 +27,9 @@ import type { Authorship, BookCard } from './books.service';
  * @param authorship - Stored authorship jsonb (null until the book is published)
  * @returns Authorship without userHash, or null
  */
+/** Chapters among a book's sections (front and back matter don't count). */
+export const chapterCount = sql<number>`count(${bookChapters.id}) filter (where ${bookChapters.kind} = 'chapter')`;
+
 function stripLegacyUserHash(authorship: unknown): Authorship | null {
   if (!authorship) return null;
   const { userHash: _userHash, ...rest } = authorship as Authorship & { userHash?: string };
@@ -92,7 +95,8 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
       avatarUrl: profiles.avatarUrl,
       updatedAt: books.updatedAt,
       createdAt: books.createdAt,
-      chapterCount: count(bookChapters.id),
+      coverStyle: books.coverStyle,
+      chapterCount: chapterCount,
     })
     .from(books)
     .innerJoin(profiles, eq(books.authorId, profiles.id))
@@ -117,7 +121,8 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
         avatarUrl: profiles.avatarUrl,
         updatedAt: books.updatedAt,
         createdAt: books.createdAt,
-        chapterCount: count(bookChapters.id),
+        coverStyle: books.coverStyle,
+      chapterCount: chapterCount,
       })
       .from(books)
       .innerJoin(profiles, eq(books.authorId, profiles.id))
@@ -154,6 +159,7 @@ export async function getPublicBookFeed(params: BookFeedParams): Promise<BookFee
       title: r.title,
       description: r.description,
       coverImageUrl: r.coverImageUrl,
+      coverStyle: r.coverStyle,
       slug: r.slug,
       status: r.status,
       author: {
@@ -190,6 +196,7 @@ export interface BookFull {
   title: string;
   description: string | null;
   coverImageUrl: string | null;
+  coverStyle: unknown;
   slug: string;
   status: string;
   author: {
@@ -201,11 +208,17 @@ export interface BookFull {
   tags: { id: string; name: string; slug: string }[];
   toc: unknown;
   authorship: Authorship | null;
+  /** The book's sections in reading order (named for the chapters they began as). */
   chapters: {
     id: string;
+    kind: string;
+    title: string | null;
+    /** The section's own text (TipTap JSON); null for a linked chapter and the contents. */
+    content: unknown;
     position: number;
     introText: string | null;
     outroText: string | null;
+    /** Only a chapter that points at a published document has one. */
     document: {
       id: string;
       title: string;
@@ -219,7 +232,7 @@ export interface BookFull {
         avatarUrl: string | null;
       };
       authorship: Authorship | null;
-    };
+    } | null;
     progress?: {
       isRead: boolean;
       readAt: Date | null;
@@ -236,6 +249,7 @@ export interface ShelfBook {
   description: string | null;
   slug: string;
   coverImageUrl: string | null;
+  coverStyle: unknown;
   chapterCount: number;
   category: { name: string; slug: string } | null;
   /** The signed-in reader's progress: chapters read and where they stopped. */
@@ -272,7 +286,8 @@ export async function listAuthorBooks(
       updatedAt: books.updatedAt,
       categoryName: categories.name,
       categorySlug: categories.slug,
-      chapterCount: sql<number>`(select count(*)::int from book_chapters bc join documents d on d.id = bc.document_id where bc.book_id = "books"."id" and d.status = 'published' and d.deleted_at is null)`,
+      coverStyle: books.coverStyle,
+      chapterCount: sql<number>`(select count(*)::int from book_chapters bc left join documents d on d.id = bc.document_id where bc.book_id = "books"."id" and bc.kind = 'chapter' and (bc.document_id is null or (d.status = 'published' and d.deleted_at is null)))`,
     })
     .from(books)
     .leftJoin(bookCategory, eq(bookCategory.bookId, books.id))
@@ -341,6 +356,7 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       title: books.title,
       description: books.description,
       coverImageUrl: books.coverImageUrl,
+      coverStyle: books.coverStyle,
       slug: books.slug,
       status: books.status,
       username: profiles.username,
@@ -381,6 +397,9 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
   const chapters = await db
     .select({
       id: bookChapters.id,
+      kind: bookChapters.kind,
+      title: bookChapters.title,
+      content: bookChapters.content,
       position: bookChapters.position,
       introText: bookChapters.introText,
       outroText: bookChapters.outroText,
@@ -396,15 +415,14 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
       authorAvatarUrl: profiles.avatarUrl,
     })
     .from(bookChapters)
-    .innerJoin(documents, eq(bookChapters.documentId, documents.id))
-    .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
-    .innerJoin(profiles, eq(documents.authorId, profiles.id))
+    .leftJoin(documents, eq(bookChapters.documentId, documents.id))
+    .leftJoin(documentTypes, eq(documents.typeId, documentTypes.id))
+    .leftJoin(profiles, eq(documents.authorId, profiles.id))
     // A chapter whose document was unpublished or deleted drops out of the public book.
     .where(
       and(
         eq(bookChapters.bookId, book.id),
-        eq(documents.status, 'published'),
-        isNull(documents.deletedAt)
+        sql`(${bookChapters.documentId} IS NULL OR (${documents.status} = 'published' AND ${documents.deletedAt} IS NULL))`
       )
     )
     .orderBy(bookChapters.position);
@@ -445,6 +463,7 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
     title: book.title,
     description: book.description,
     coverImageUrl: book.coverImageUrl,
+    coverStyle: book.coverStyle,
     slug: book.slug,
     status: book.status,
     author: {
@@ -458,23 +477,28 @@ async function loadBookFull(match: SQL | undefined, profileId?: string): Promise
     authorship: stripLegacyUserHash(book.authorship),
     chapters: chapters.map((c) => ({
       id: c.id,
+      kind: c.kind,
+      title: c.title,
+      content: c.content,
       position: c.position,
       introText: c.introText,
       outroText: c.outroText,
-      document: {
-        id: c.documentId,
-        title: c.documentTitle,
-        abstract: c.documentAbstract,
-        slug: c.documentSlug,
-        typeName: c.documentType,
-        publishedAt: c.documentPublishedAt,
-        author: {
-          username: c.authorUsername,
-          displayName: c.authorDisplayName,
-          avatarUrl: c.authorAvatarUrl,
-        },
-        authorship: stripLegacyUserHash(c.documentAuthorship),
-      },
+      document: c.documentId
+        ? {
+            id: c.documentId,
+            title: c.documentTitle!,
+            abstract: c.documentAbstract,
+            slug: c.documentSlug!,
+            typeName: c.documentType!,
+            publishedAt: c.documentPublishedAt,
+            author: {
+              username: c.authorUsername!,
+              displayName: c.authorDisplayName,
+              avatarUrl: c.authorAvatarUrl,
+            },
+            authorship: stripLegacyUserHash(c.documentAuthorship),
+          }
+        : null,
       progress: chapterProgressMap.get(c.id),
     })),
     progress: userProgress
@@ -505,7 +529,7 @@ export async function updateProgress(profileId: string, bookId: string, chapterI
   const [chapter] = await db
     .select({ id: bookChapters.id })
     .from(bookChapters)
-    .where(and(eq(bookChapters.id, chapterId), eq(bookChapters.bookId, bookId)))
+    .where(and(eq(bookChapters.id, chapterId), eq(bookChapters.bookId, bookId), eq(bookChapters.kind, 'chapter')))
     .limit(1);
 
   if (!chapter) {

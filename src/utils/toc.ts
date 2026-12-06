@@ -81,12 +81,12 @@ export function extractHeadings(content: TipTapNode | TipTapNode[] | null): Head
 
 export interface ChapterWithDocument {
   id: string;
-  documentId: string;
+  documentId: string | null;
   position: number;
   introText: string | null;
   outroText: string | null;
   document: {
-    id: string;
+    id: string | null;
     title: string;
     content: TipTapNode[] | null;
   };

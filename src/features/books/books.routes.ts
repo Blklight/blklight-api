@@ -463,7 +463,7 @@ export default async function bookRoutes(app: FastifyInstance) {
 
   app.post('/:id/chapters', {
     schema: {
-      summary: 'Add a chapter to a book',
+      summary: 'Add a section: a chapter (own text or a published document), front or back matter, or the contents page',
       tags: ['books'],
       params: {
         type: 'object',
@@ -523,7 +523,7 @@ export default async function bookRoutes(app: FastifyInstance) {
 
   app.patch('/:id/chapters/:chapterId', {
     schema: {
-      summary: 'Update a chapter',
+      summary: "Update a section: title, own text (TipTap JSON), intro/outro, position",
       tags: ['books'],
       params: {
         type: 'object',

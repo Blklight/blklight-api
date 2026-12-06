@@ -1100,6 +1100,7 @@ Create a new document.
 | abstract | string | No | Max 500 chars |
 | content | object | No | TipTap JSON content |
 | coverImageUrl | string | No | Valid URL |
+| coverStyle | object \| null | No | How the cover is drawn (see Books note) |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
 | categoryId | string | No | Category ID (required on publish) |
 | tags | string[] | No | Tag names (max 5) |
@@ -1657,6 +1658,10 @@ Submit an answer to an exercise.
 
 > **Note:** Book routes require authentication, except reading a published book (`GET /api/v1/books/:username/:slug`) and an author's shelf (`GET /api/v1/books?author=`), where the session is optional.
 
+> **Sections:** a book is an ordered list of sections, returned as `chapters` (the routes and the table keep that name). Each has a `kind`: `dedication`, `epigraph`, `preface`, `toc`, `chapter`, `afterword`, `acknowledgements` or `about`, plus `title`, `content` (its own text as TipTap JSON) and `document`. Only a `chapter` may point at a published document instead of holding its own text (`content: null`, `document: {...}`); every other section has `document: null`. The `toc` (contents page) holds neither and is filled by the reader; a new book starts with one at position 1, and there is at most one. `chapterCount` and reading progress count chapters only.
+>
+> **`coverStyle`** (books, cards, shelf): `null` or `{ layout?: top|center|bottom, align?: left|center, face?: crimson|garamond|mono, palette?: oxblood|ink|forest|ochre|paper, shade?: none|soft|strong, filter?: none|grayscale|sepia, focus?: top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right }`; unknown keys are rejected.
+
 ### GET /api/v1/books
 
 Get a paginated feed of published books.
@@ -1900,6 +1905,7 @@ Publish a book. Generates authorship stamp and TOC.
 
 **Requirements:**
 - Book must have at least one chapter
+- Every section with its own text must have some (the error names the empty ones); the contents and linked chapters are exempt
 - Category must be assigned
 
 **Example Response (200):**
@@ -1939,7 +1945,7 @@ Soft delete a book.
 
 ### POST /api/v1/books/:id/chapters
 
-Add a published document as a chapter. Works on draft and published books (a trail can grow after publishing).
+Add a section. Works on draft and published books.
 
 **Auth Required:** Yes (must be book owner)
 
@@ -1947,8 +1953,10 @@ Add a published document as a chapter. Works on draft and published books (a tra
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| documentId | string | Yes | ID of a published document owned by the author |
-| position | integer | No | Chapter position (appended at end if not provided) |
+| kind | string | No | Section kind (default `chapter`) |
+| title | string \| null | No | Max 200 chars; ignored for `toc` |
+| documentId | string | No | Chapters only: a published document owned by the author, read in place of own text |
+| position | integer | No | Section position (appended at end if not provided) |
 | introText | string | No | Transition text before chapter (max 1000) |
 | outroText | string | No | Transition text after chapter (max 1000) |
 
@@ -1958,7 +1966,7 @@ Add a published document as a chapter. Works on draft and published books (a tra
 
 ### PATCH /api/v1/books/:id/chapters/:chapterId
 
-Update a chapter's transition texts or reorder it.
+Update a section: its title, its own text, transition texts or position. `content` is refused for the contents page and for a chapter linked to a document; `title` is refused for the contents page.
 
 **Auth Required:** Yes (must be book owner)
 
@@ -1966,6 +1974,8 @@ Update a chapter's transition texts or reorder it.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| title | string \| null | No | Max 200 chars |
+| content | object \| null | No | The section's text (TipTap JSON) |
 | introText | string | No | Transition text before chapter |
 | outroText | string | No | Transition text after chapter |
 | position | integer | No | New position in the book |

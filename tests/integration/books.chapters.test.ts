@@ -134,10 +134,10 @@ describe('book chapters and reading', () => {
     await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
     const url = `/api/v1/books/${owner.username}/${book.slug}`;
 
-    const anonymous = await ok<{ chapters: { progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
-    expect(anonymous.chapters).toHaveLength(1);
+    const anonymous = await ok<{ chapters: { kind: string; progress?: unknown }[]; progress?: unknown }>(await api(null, 'GET', url));
+    expect(anonymous.chapters.map((c) => c.kind)).toEqual(['toc', 'chapter']);
     expect(anonymous.progress).toBeUndefined();
-    expect(anonymous.chapters[0]!.progress).toBeUndefined();
+    expect(anonymous.chapters[1]!.progress).toBeUndefined();
 
     // Other book routes still need a session.
     expect((await api(null, 'GET', '/api/v1/books/me')).statusCode).toBe(401);
@@ -153,8 +153,10 @@ describe('book chapters and reading', () => {
     const book = await ok<{ id: string; slug: string }>(
       await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}edit`, categoryId })
     );
-    const draft = await ok<{ status: string; chapters: unknown[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
-    expect(draft).toMatchObject({ status: 'draft', chapters: [] });
+    const draft = await ok<{ status: string; chapters: { id: string; kind: string }[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
+    expect(draft).toMatchObject({ status: 'draft', chapters: [{ kind: 'toc' }] });
+    // This book goes without a contents page.
+    await ok(await api(author, 'DELETE', `/api/v1/books/${book.id}/chapters/${draft.chapters[0]!.id}`));
     expect([403, 404]).toContain((await api(intruder, 'GET', `/api/v1/books/${book.id}`)).statusCode);
 
     const [d1, d2, d3, d4] = [await publishedDoc('e1'), await publishedDoc('e2'), await publishedDoc('e3'), await publishedDoc('e4')];
@@ -229,5 +231,70 @@ describe('book chapters and reading', () => {
     await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     expect((await api(null, 'GET', url)).statusCode).toBe(404);
     expect((await api(owner, 'GET', url)).statusCode).toBe(200);
+  });
+
+  it('builds a book from typed sections, each saved on its own', async () => {
+    const book = await ok<{ id: string; slug: string }>(
+      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}sections`, categoryId })
+    );
+    const add = (body: unknown) => api(author, 'POST', `/api/v1/books/${book.id}/chapters`, body);
+    const text = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+
+    const dedication = await ok<{ id: string; kind: string }>(await add({ kind: 'dedication', position: 1 }));
+    expect(dedication.kind).toBe('dedication');
+    const chapter = await ok<{ id: string }>(await add({ title: 'Primeiro' }));
+    const linked = await ok<{ id: string }>(await add({ documentId: await publishedDoc('linked') }));
+    await ok(await add({ kind: 'acknowledgements', title: 'Agradecimentos' }));
+
+    // Only a chapter points at a document; there is one contents page; it has no text.
+    expect((await add({ kind: 'preface', documentId: await publishedDoc('nope') })).statusCode).toBe(400);
+    expect((await add({ kind: 'toc' })).statusCode).toBe(409);
+    const own = await ok<{ chapters: { id: string; kind: string }[] }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
+    expect(own.chapters.map((c) => c.kind)).toEqual(['dedication', 'toc', 'chapter', 'chapter', 'acknowledgements']);
+    const toc = own.chapters[1]!.id;
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${toc}`, { content: text('x') })).statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${linked.id}`, { content: text('x') })).statusCode).toBe(400);
+
+    // Empty sections block publishing and are named.
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${chapter.id}`, { content: text('era uma vez') }));
+    const blocked = await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`);
+    expect(blocked.statusCode).toBe(400);
+    expect(blocked.body).toContain('dedication');
+    expect(blocked.body).toContain('Agradecimentos');
+
+    const ack = own.chapters[4]!.id;
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${dedication.id}`, { content: text('Para M.') }));
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${ack}`, { content: text('Obrigado.') }));
+    expect((await api(null, 'GET', `/api/v1/books/${author.username}/${book.slug}`)).statusCode).toBe(404);
+
+    // The contents moves like any section.
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/chapters/${toc}`, { position: 1 }));
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}/publish`));
+
+    const pub = await ok<{ chapters: { kind: string; title: string | null; content: unknown; document: unknown }[] }>(
+      await api(null, 'GET', `/api/v1/books/${author.username}/${book.slug}`)
+    );
+    expect(pub.chapters.map((c) => c.kind)).toEqual(['toc', 'dedication', 'chapter', 'chapter', 'acknowledgements']);
+    expect(pub.chapters[2]).toMatchObject({ title: 'Primeiro', document: null, content: text('era uma vez') });
+    expect(pub.chapters[3]!.document).toMatchObject({ typeName: 'article' });
+
+    // Only chapters count, and only chapters take reading progress.
+    const shelf = await ok<{ books: { id: string; chapterCount: number }[] }>(
+      await api(null, 'GET', `/api/v1/books?author=${author.username}`)
+    );
+    expect(shelf.books.find((b) => b.id === book.id)?.chapterCount).toBe(2);
+    expect((await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${dedication.id}`)).statusCode).toBe(404);
+    await ok(await api(intruder, 'PATCH', `/api/v1/books/${book.id}/progress/${chapter.id}`));
+  });
+
+  it('keeps how the cover is drawn', async () => {
+    const style = { layout: 'bottom', align: 'center', face: 'mono', palette: 'ink', shade: 'soft', filter: 'sepia', focus: 'top' };
+    const book = await ok<{ id: string }>(
+      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}cover`, coverStyle: style })
+    );
+    expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toEqual(style);
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { face: 'comic' } })).statusCode).toBe(400);
+    await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: null }));
+    expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toBeNull();
   });
 });
