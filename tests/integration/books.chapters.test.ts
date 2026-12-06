@@ -305,4 +305,11 @@ describe('book chapters and reading', () => {
     await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: null }));
     expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toBeNull();
   });
+
+  it('folds accents into the book address', async () => {
+    const book = await ok<{ id: string; slug: string }>(
+      await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}Estações do quintal` })
+    );
+    expect(book.slug).toBe(`${PREFIX}estacoes-do-quintal`);
+  });
 });

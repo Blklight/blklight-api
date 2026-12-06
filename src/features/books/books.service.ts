@@ -18,6 +18,7 @@ import { categories } from '../categories/categories.schema';
 import { normalizeTag, upsertTags } from '../tags/tags.service';
 import { signDocument } from '../signatures/signatures.service';
 import { ValidationError, NotFoundError, ConflictError } from '../../utils/errors';
+import { generateSlug } from '../../utils/slug';
 import { generateToc, ChapterWithDocument } from '../../utils/toc';
 import type {
   CreateBookInput,
@@ -36,16 +37,6 @@ export interface Authorship {
   publicIdentifier: string;
   hmac: string;
   signedAt: string;
-}
-
-function generateSlug(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 100);
 }
 
 async function ensureUniqueBookSlug(authorId: string, slug: string, excludeId?: string): Promise<string> {
