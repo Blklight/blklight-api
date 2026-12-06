@@ -1,6 +1,11 @@
 -- Cover styles saved before covers had a mode (palette + garamond/crimson/mono)
 -- become the new shape: an image cover keeps its treatment, a plain one keeps
 -- its cloth colour as a hex. Idempotent: rows already holding "mode" are left alone.
+-- A legacy mono cover also set the book's text face, so that moves to books.face first.
+UPDATE books
+SET face = 'mono'
+WHERE cover_style->>'face' = 'mono' AND NOT (cover_style ? 'mode');
+
 UPDATE books
 SET cover_style = CASE
   WHEN cover_image_url IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
