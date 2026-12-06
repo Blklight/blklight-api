@@ -1673,6 +1673,8 @@ Submit an answer to an exercise.
 > | `bandDirection`, `bandAt` | `horizontal \| diagonal`; 10–90 (% of height) | band |
 > | `pattern`, `seed` | `circles \| grid \| stripes`; integer 0–2^31 | pattern |
 > | `wrap`, `layout`, `align`, `shade`, `filter`, `focus` | boolean; `top\|center\|bottom`; `left\|center`; `none\|soft\|strong`; `none\|grayscale\|sepia`; 9 positions | image |
+> | `logo` | `none\|center\|corner` (front cover mark) | all |
+> | `textures` | up to two of `grain`, `veil` | all |
 >
 > **`face`** (books, cards, shelf): the book's typeface in the reader and editor, `serif` (default) `| sans | mono`. Accepted on create and update.
 

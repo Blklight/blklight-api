@@ -37,6 +37,8 @@ export const coverStyleSchema = z.object({
   focus: z
     .enum(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'])
     .optional(),
+  logo: z.enum(['none', 'center', 'corner']).optional(),
+  textures: z.array(z.enum(['grain', 'veil'])).max(2).optional(),
 }).strict();
 
 /** TipTap JSON, as documents store it. */

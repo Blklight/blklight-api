@@ -292,7 +292,7 @@ describe('book chapters and reading', () => {
       await api(author, 'POST', '/api/v1/books', { title: `${PREFIX}cover` })
     );
     expect(book.face).toBe('serif');
-    const style = { mode: 'model', model: 'band', background: '#1b1f2a', accent: '#e0902f', bandDirection: 'diagonal', bandAt: 40 };
+    const style = { mode: 'model', model: 'band', background: '#1b1f2a', accent: '#e0902f', bandDirection: 'diagonal', bandAt: 40, logo: 'corner', textures: ['grain', 'veil'] };
     await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { face: 'mono', coverStyle: style }));
     const read = await ok<{ face: string; coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`));
     expect(read.face).toBe('mono');
@@ -302,6 +302,7 @@ describe('book chapters and reading', () => {
     expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { background: '#ffffff' } })).statusCode).toBe(400);
     expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { mode: 'plain', background: 'red' } })).statusCode).toBe(400);
     expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { face: 'comic' })).statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: { mode: 'plain', textures: ['wood'] } })).statusCode).toBe(400);
     await ok(await api(author, 'PATCH', `/api/v1/books/${book.id}`, { coverStyle: null }));
     expect((await ok<{ coverStyle: unknown }>(await api(author, 'GET', `/api/v1/books/${book.id}`))).coverStyle).toBeNull();
   });
