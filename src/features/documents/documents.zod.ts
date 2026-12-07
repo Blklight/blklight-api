@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { httpUrlSchema } from '../../utils/url';
 
+const styleFields = {
+  typography: z.enum(['sans', 'serif', 'mono']).optional(),
+  paperStyle: z.record(z.string(), z.unknown()).nullable().optional(),
+  paperTexture: z.record(z.string(), z.unknown()).nullable().optional(),
+  coverSettings: z.record(z.string(), z.unknown()).nullable().optional(),
+  documentHeader: z.record(z.string(), z.unknown()).nullable().optional(),
+  documentFooter: z.record(z.string(), z.unknown()).nullable().optional(),
+  documentSignature: z.record(z.string(), z.unknown()).nullable().optional(),
+};
+
 export const createDocumentSchema = z.object({
   title: z.string().min(1, 'Title is required').max(200),
   abstract: z.string().max(500).nullable().optional(),
@@ -11,6 +21,7 @@ export const createDocumentSchema = z.object({
   categoryId: z.string().cuid2().nullable().optional(),
   tags: z.array(z.string().max(30)).max(5).optional(),
   organizationId: z.string().min(1).max(64).nullable().optional(),
+  ...styleFields,
 });
 export const updateDocumentSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -19,13 +30,7 @@ export const updateDocumentSchema = z.object({
   coverImageUrl: httpUrlSchema().nullable().optional(),
   type: z.string().min(1).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens').max(100).optional(),
-  typography: z.enum(['sans', 'serif', 'mono']).optional(),
-  paperStyle: z.record(z.string(), z.unknown()).nullable().optional(),
-  paperTexture: z.record(z.string(), z.unknown()).nullable().optional(),
-  coverSettings: z.record(z.string(), z.unknown()).nullable().optional(),
-  documentHeader: z.record(z.string(), z.unknown()).nullable().optional(),
-  documentFooter: z.record(z.string(), z.unknown()).nullable().optional(),
-  documentSignature: z.record(z.string(), z.unknown()).nullable().optional(),
+  ...styleFields,
   categoryId: z.string().cuid2().nullable().optional(),
   tags: z.array(z.string().max(30)).max(5).optional(),
   organizationId: z.string().min(1).max(64).nullable().optional(),

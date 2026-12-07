@@ -413,6 +413,34 @@ describe('document lifecycle (integration)', () => {
     expect(slug).toBeTruthy();
   });
 
+  it('keeps the style sent on create', async () => {
+    const account = await createAccount('create-style');
+    const res = await api(account, 'POST', '/api/v1/documents', {
+      title: `${PREFIX}Styled`,
+      type: 'article',
+      typography: 'mono',
+      paperStyle: { background: '#112233' },
+    });
+    const body = res.json() as { data: { id: string; style: { typography: string; paperStyle: unknown; documentHeader: unknown } } };
+    createdDocumentIds.push(body.data.id);
+
+    expect(res.statusCode).toBe(201);
+    expect(body.data.style.typography).toBe('mono');
+    expect(body.data.style.paperStyle).toEqual({ background: '#112233' });
+    expect(body.data.style.documentHeader).toEqual({});
+  });
+
+  it('never gives a document a slug taken by a profile route', async () => {
+    const account = await createAccount('reserved-slug');
+    const books = await api(account, 'POST', '/api/v1/documents', { title: 'Books', type: 'article', slug: 'books' });
+    const trails = await api(account, 'POST', '/api/v1/documents', { title: 'Trails', type: 'article' });
+    const ids = [books, trails].map((r) => (r.json() as { data: { id: string; slug: string } }).data);
+    createdDocumentIds.push(...ids.map((d) => d.id));
+
+    expect(ids[0]!.slug).toBe('books-1');
+    expect(ids[1]!.slug).not.toBe('trails');
+  });
+
   it('autosaves content without publishing', async () => {
     const account = await createAccount('autosave');
     const { id } = await createDraft(account, `${PREFIX}Autosave`);

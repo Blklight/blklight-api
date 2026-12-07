@@ -77,7 +77,12 @@ export interface Authorship {
   signedAt: string;
 }
 
+// Static routes under /[username] in the front end; a document with one of these slugs would be unreachable.
+const RESERVED_DOCUMENT_SLUGS = new Set(['books', 'trails']);
+
 async function isDocumentSlugTaken(authorId: string, slug: string, excludeId?: string): Promise<boolean> {
+  if (RESERVED_DOCUMENT_SLUGS.has(slug)) return true;
+
   const conditions = [
     eq(documents.authorId, authorId),
     eq(documents.slug, slug),
@@ -226,13 +231,13 @@ export async function createDocument(
     const newStyle: NewDocumentStyle = {
       id: createId(),
       documentId,
-      typography: defaultStyles.typography ?? 'sans',
-      paperStyle: defaultStyles.paperStyle ?? null,
-      paperTexture: defaultStyles.paperTexture ?? null,
-      coverSettings: defaultStyles.coverSettings ?? null,
-      documentHeader: defaultStyles.documentHeader ?? null,
-      documentFooter: defaultStyles.documentFooter ?? null,
-      documentSignature: defaultStyles.documentSignature ?? null,
+      typography: data.typography ?? defaultStyles.typography ?? 'sans',
+      paperStyle: data.paperStyle !== undefined ? data.paperStyle : (defaultStyles.paperStyle ?? null),
+      paperTexture: data.paperTexture !== undefined ? data.paperTexture : (defaultStyles.paperTexture ?? null),
+      coverSettings: data.coverSettings !== undefined ? data.coverSettings : (defaultStyles.coverSettings ?? null),
+      documentHeader: data.documentHeader !== undefined ? data.documentHeader : (defaultStyles.documentHeader ?? null),
+      documentFooter: data.documentFooter !== undefined ? data.documentFooter : (defaultStyles.documentFooter ?? null),
+      documentSignature: data.documentSignature !== undefined ? data.documentSignature : (defaultStyles.documentSignature ?? null),
       updatedAt: now,
     };
     await tx.insert(documentStyles).values(newStyle);
