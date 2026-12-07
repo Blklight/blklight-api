@@ -158,6 +158,7 @@ export interface DocumentFull {
   coverImageUrl: string | null;
   slug: string;
   publishedAt: Date;
+  updatedAt: Date;
   typeName: string;
   author: {
     username: string;
@@ -454,6 +455,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
       coverImageUrl: documents.coverImageUrl,
       slug: documents.slug,
       publishedAt: documents.publishedAt,
+      updatedAt: documents.updatedAt,
       typeName: documentTypes.name,
       username: profiles.username,
       displayName: profiles.displayName,
@@ -525,6 +527,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
     coverImageUrl: doc.coverImageUrl,
     slug: doc.slug,
     publishedAt: doc.publishedAt as Date,
+    updatedAt: doc.updatedAt,
     typeName: doc.typeName,
     author: {
       username: doc.username,

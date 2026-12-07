@@ -506,9 +506,10 @@ describe('document lifecycle (integration)', () => {
 
     const res = await api(null, 'GET', `/api/v1/documents/${account.username}/${slug}`);
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { data: { slug: string; title: string; username: string } };
+    const body = res.json() as { data: { slug: string; title: string; username: string; updatedAt: string } };
     expect(body.data.slug).toBe(slug);
     expect(body.data.title).toBe(`${PREFIX}Public Read`);
+    expect(Number.isNaN(Date.parse(body.data.updatedAt))).toBe(false);
 
     const missing = await api(null, 'GET', `/api/v1/documents/${account.username}/does-not-exist`);
     expect(missing.statusCode).toBe(404);
