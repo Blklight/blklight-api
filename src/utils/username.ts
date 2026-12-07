@@ -29,6 +29,7 @@ export const RESERVED_USERNAMES: readonly string[] = [
   'examples',
   'projects',
   'lab',
+  'about',
   'masks',
   'components',
   'login',
