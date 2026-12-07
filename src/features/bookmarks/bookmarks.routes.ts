@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { perUserRateLimit } from '../../utils/rate-limit';
 import { z } from 'zod';
-import { toggleBookmark, getMyBookmarks } from './bookmarks.service';
+import { toggleBookmark, getMyBookmarks, isBookmarked } from './bookmarks.service';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 
 interface JwtPayload {
@@ -70,6 +70,45 @@ export default async function bookmarksRoutes(app: FastifyInstance) {
       data: result,
       error: null,
       message: result.bookmarked ? 'Bookmark added' : 'Bookmark removed',
+    });
+  });
+
+  app.get('/documents/:id/bookmark', {
+    preHandler: [(request: FastifyRequest, reply: FastifyReply) => app.authenticate(request, reply)],
+    schema: {
+      summary: 'Whether the current user saved a document',
+      tags: ['bookmarks'],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: {
+              type: 'object',
+              properties: {
+                bookmarked: { type: 'boolean' },
+              },
+            },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const profileId = await resolveProfileIdFromUserId(request.user.userId);
+
+    reply.send({
+      data: { bookmarked: await isBookmarked(profileId, id) },
+      error: null,
+      message: 'OK',
     });
   });
 
