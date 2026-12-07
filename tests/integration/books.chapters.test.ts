@@ -146,6 +146,15 @@ describe('book chapters and reading', () => {
     expect(anonymous.progress).toBeUndefined();
     expect(anonymous.chapters[1]!.progress).toBeUndefined();
 
+    // Back to draft: the public page goes, the first publication date stays.
+    await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/unpublish`));
+    expect((await api(null, 'GET', url)).statusCode).toBe(404);
+    expect((await api(owner, 'PATCH', `/api/v1/books/${book.id}/unpublish`)).statusCode).toBe(400);
+    expect((await api(intruder, 'PATCH', `/api/v1/books/${book.id}/unpublish`)).statusCode).toBe(404);
+    await ok(await api(owner, 'PATCH', `/api/v1/books/${book.id}/publish`));
+    const again = await ok<{ publishedAt: string }>(await api(null, 'GET', url));
+    expect(again.publishedAt).toBe(anonymous.publishedAt);
+
     // Other book routes still need a session.
     expect((await api(null, 'GET', '/api/v1/books/me')).statusCode).toBe(401);
     expect((await api(null, 'POST', '/api/v1/books', { title: 'x' })).statusCode).toBe(401);

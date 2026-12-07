@@ -1944,6 +1944,16 @@ Publish a book. Generates authorship stamp and TOC.
 
 ---
 
+### PATCH /api/v1/books/:id/unpublish
+
+Take a published book back to draft. It leaves the author's shelf and its public page (404); the owner still edits and previews it. `publishedAt` is kept, so publishing again keeps the first date.
+
+**Auth Required:** Yes (must be book owner)
+
+**Errors:** `VALIDATION_ERROR` (400) if the book is not published; `NOT_FOUND` for anyone but the owner.
+
+---
+
 ### DELETE /api/v1/books/:id
 
 Soft delete a book.

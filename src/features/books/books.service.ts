@@ -299,6 +299,32 @@ export async function updateBook(authorId: string, id: string, data: UpdateBookI
  * @param id - Book ID
  * @returns Published book with authorship
  */
+/**
+ * Takes a published book back to draft: it leaves the shelf and its public page, and keeps its first publication date.
+ * @returns The book, now a draft
+ */
+export async function unpublishBook(authorId: string, id: string): Promise<Book> {
+  const [existing] = await db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, id), isNull(books.deletedAt)))
+    .limit(1);
+
+  if (!existing || existing.authorId !== authorId) {
+    throw new NotFoundError('Book not found');
+  }
+  if (existing.status !== 'published') {
+    throw new ValidationError('Book is not published');
+  }
+
+  const [book] = await db
+    .update(books)
+    .set({ status: 'draft', updatedAt: new Date() })
+    .where(eq(books.id, id))
+    .returning();
+  return book!;
+}
+
 export async function publishBook(authorId: string, id: string): Promise<Book> {
   const [existing] = await db
     .select()
