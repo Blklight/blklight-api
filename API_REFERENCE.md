@@ -46,6 +46,7 @@ Get a paginated feed of published documents.
 | author | string | - | Filter by author's username |
 | q | string | - | Search in title and abstract (max 100 chars) |
 | sort | string | recent | Sort order: "recent" or "popular" |
+| author | string | - | Username. Switches to that author's shelf, session optional: `{ author, books: [{ id, title, description, slug, coverImageUrl, chapterCount, category: { name, slug } \| null, progress?, updatedAt }] }`. Only published books; `progress` (`{ read, lastChapterId }`) only for a signed-in reader who has started the book. A private author's shelf is a `404` for anyone but them and accepted followers. The other parameters are ignored |
 | category | string | - | Filter by category slug |
 | tag | string | - | Filter by tag slug |
 
@@ -1099,6 +1100,8 @@ Create a new document.
 | abstract | string | No | Max 500 chars |
 | content | object | No | TipTap JSON content |
 | coverImageUrl | string | No | Valid URL |
+| coverStyle | object \| null | No | How the cover is drawn (see Books note) |
+| face | `serif \| sans \| mono` | No | Book typeface (default `serif`) |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
 | categoryId | string | No | Category ID (required on publish) |
 | tags | string[] | No | Tag names (max 5) |
@@ -1654,7 +1657,28 @@ Submit an answer to an exercise.
 
 ## Books
 
-> **Note:** All book routes require authentication. Books are not publicly accessible.
+> **Note:** Book routes require authentication, except reading a published book (`GET /api/v1/books/:username/:slug`) and an author's shelf (`GET /api/v1/books?author=`), where the session is optional.
+
+> **Sections:** a book is an ordered list of sections, returned as `chapters` (the routes and the table keep that name). Each has a `kind`: `dedication`, `epigraph`, `preface`, `toc`, `chapter`, `afterword`, `acknowledgements` or `about`, plus `title`, `content` (its own text as TipTap JSON) and `document`. Only a `chapter` may point at a published document instead of holding its own text (`content: null`, `document: {...}`); every other section has `document: null`. The `toc` (contents page) holds neither and is filled by the reader; a new book starts with one at position 1, and there is at most one. `chapterCount` and reading progress count chapters only.
+>
+> **Dates** (a full book, public or the owner's): `publishedAt` is the first publication (`null` until then; republishing keeps it); `updatedAt` is the latest change to the book or any of its sections.
+>
+> **`coverStyle`** (books, cards, shelf): `null` or an object with `mode` (required: `model | plain | image`) and optional fields. Colours are `#rrggbb`. Unknown keys are dropped.
+>
+> | Field | Values | Used by |
+> |---|---|---|
+> | `model` | `typographic \| frame \| band \| pattern` | `mode: model` |
+> | `face` | `serif \| sans \| mono` | all |
+> | `background`, `accent` | `#rrggbb` | model, plain |
+> | `uppercase` | boolean | typographic |
+> | `ornament` | `fleuron \| diamond \| star \| none` | frame |
+> | `bandDirection`, `bandAt` | `horizontal \| diagonal`; 10–90 (% of height) | band |
+> | `pattern`, `seed` | `circles \| grid \| stripes`; integer 0–2^31 | pattern |
+> | `wrap`, `layout`, `align`, `shade`, `filter`, `focus` | boolean; `top\|center\|bottom`; `left\|center`; `none\|soft\|strong`; `none\|grayscale\|sepia`; 9 positions | image |
+> | `logo` | `none\|center\|corner` (front cover mark) | all |
+> | `textures` | up to two of `grain`, `veil` | all |
+>
+> **`face`** (books, cards, shelf): the book's typeface in the reader and editor, `serif` (default) `| sans | mono`. Accepted on create and update.
 
 ### GET /api/v1/books
 
@@ -1899,6 +1923,7 @@ Publish a book. Generates authorship stamp and TOC.
 
 **Requirements:**
 - Book must have at least one chapter
+- Every section with its own text must have some (the error names the empty ones); the contents and linked chapters are exempt
 - Category must be assigned
 
 **Example Response (200):**
@@ -1916,6 +1941,16 @@ Publish a book. Generates authorship stamp and TOC.
 ```
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
+### PATCH /api/v1/books/:id/unpublish
+
+Take a published book back to draft. It leaves the author's shelf and its public page (404); the owner still edits and previews it. `publishedAt` is kept, so publishing again keeps the first date.
+
+**Auth Required:** Yes (must be book owner)
+
+**Errors:** `VALIDATION_ERROR` (400) if the book is not published; `NOT_FOUND` for anyone but the owner.
 
 ---
 
@@ -1938,7 +1973,7 @@ Soft delete a book.
 
 ### POST /api/v1/books/:id/chapters
 
-Add a published document as a chapter. Works on draft and published books (a trail can grow after publishing).
+Add a section. Works on draft and published books.
 
 **Auth Required:** Yes (must be book owner)
 
@@ -1946,8 +1981,10 @@ Add a published document as a chapter. Works on draft and published books (a tra
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| documentId | string | Yes | ID of a published document owned by the author |
-| position | integer | No | Chapter position (appended at end if not provided) |
+| kind | string | No | Section kind (default `chapter`) |
+| title | string \| null | No | Max 200 chars; ignored for `toc` |
+| documentId | string | No | Chapters only: a published document owned by the author, read in place of own text |
+| position | integer | No | Section position (appended at end if not provided) |
 | introText | string | No | Transition text before chapter (max 1000) |
 | outroText | string | No | Transition text after chapter (max 1000) |
 
@@ -1957,7 +1994,7 @@ Add a published document as a chapter. Works on draft and published books (a tra
 
 ### PATCH /api/v1/books/:id/chapters/:chapterId
 
-Update a chapter's transition texts or reorder it.
+Update a section: its title, its own text, transition texts or position. `content` is refused for the contents page and for a chapter linked to a document; `title` is refused for the contents page.
 
 **Auth Required:** Yes (must be book owner)
 
@@ -1965,6 +2002,8 @@ Update a chapter's transition texts or reorder it.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| title | string \| null | No | Max 200 chars |
+| content | object \| null | No | The section's text (TipTap JSON) |
 | introText | string | No | Transition text before chapter |
 | outroText | string | No | Transition text after chapter |
 | position | integer | No | New position in the book |

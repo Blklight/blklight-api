@@ -1,8 +1,12 @@
-import { pgTable, text, timestamp, jsonb, integer, boolean, unique } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pgTable, text, timestamp, jsonb, integer, boolean, unique, check } from 'drizzle-orm/pg-core';
 import { profiles } from '../profiles/profiles.schema';
 import { documents } from '../documents/documents.schema';
 import { categories } from '../categories/categories.schema';
 import { tags } from '../tags/tags.schema';
+
+/** The book's typeface, in the reader and the editor. */
+export const BOOK_FACES = ['serif', 'sans', 'mono'] as const;
 
 export const books = pgTable('books', {
   id: text('id').primaryKey(),
@@ -11,20 +15,46 @@ export const books = pgTable('books', {
   title: text('title').notNull(),
   description: text('description'),
   coverImageUrl: text('cover_image_url'),
+  coverStyle: jsonb('cover_style'),
+  face: text('face').default('serif').notNull(),
   slug: text('slug').notNull(),
   toc: jsonb('toc'),
   authorship: jsonb('authorship'),
+  /** First publication; kept when the book is unpublished and published again. */
+  publishedAt: timestamp('published_at'),
   deletedAt: timestamp('deleted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
   authorSlugUnique: unique().on(table.authorId, table.slug),
+  faceCheck: check('books_face', sql`${table.face} in ('serif', 'sans', 'mono')`),
 }));
 
+/** What a section of the book is; front matter, the contents, chapters, back matter. */
+export const SECTION_KINDS = [
+  'dedication',
+  'epigraph',
+  'preface',
+  'toc',
+  'chapter',
+  'afterword',
+  'acknowledgements',
+  'about',
+] as const;
+export type SectionKind = (typeof SECTION_KINDS)[number];
+
+/**
+ * The book's sections in reading order (the table keeps its old name). A
+ * section holds its own text (`content`, TipTap JSON) or, for a chapter only,
+ * points at a published document; the contents (`toc`) holds neither.
+ */
 export const bookChapters = pgTable('book_chapters', {
   id: text('id').primaryKey(),
   bookId: text('book_id').notNull().references(() => books.id),
-  documentId: text('document_id').notNull().references(() => documents.id),
+  kind: text('kind').default('chapter').notNull(),
+  title: text('title'),
+  content: jsonb('content'),
+  documentId: text('document_id').references(() => documents.id),
   position: integer('position').notNull(),
   introText: text('intro_text'),
   outroText: text('outro_text'),
@@ -33,6 +63,12 @@ export const bookChapters = pgTable('book_chapters', {
 }, (table) => ({
   bookDocumentUnique: unique().on(table.bookId, table.documentId),
   bookPositionUnique: unique().on(table.bookId, table.position),
+  kindCheck: check(
+    'book_chapters_kind',
+    sql`${table.kind} IN ('dedication', 'epigraph', 'preface', 'toc', 'chapter', 'afterword', 'acknowledgements', 'about')
+      AND (${table.documentId} IS NULL OR (${table.kind} = 'chapter' AND ${table.content} IS NULL))
+      AND (${table.kind} <> 'toc' OR ${table.content} IS NULL)`
+  ),
 }));
 
 export const bookCategory = pgTable('book_category', {

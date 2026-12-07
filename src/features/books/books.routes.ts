@@ -13,6 +13,7 @@ import {
   createBook,
   updateBook,
   publishBook,
+  unpublishBook,
   softDeleteBook,
   getMyBooks,
   addChapter,
@@ -23,6 +24,7 @@ import {
   getPublicBookFeed,
   getPublicBook,
   getOwnBook,
+  listAuthorBooks,
   updateProgress,
 } from './books.service';
 import { profiles } from '../profiles/profiles.schema';
@@ -44,8 +46,9 @@ export default async function bookRoutes(app: FastifyInstance) {
   });
 
   app.get('/', {
+    config: { publicRead: true },
     schema: {
-      summary: 'Get public book feed (requires auth)',
+      summary: "Public book feed (requires auth); with ?author=, that author's published books for their shelf (session optional)",
       tags: ['books'],
       querystring: toJsonSchema(bookFeedQuerySchema),
       response: {
@@ -68,8 +71,22 @@ export default async function bookRoutes(app: FastifyInstance) {
       },
     },
   }, async (request: FastifyRequest<{
-    Querystring: { cursor?: string; limit?: number; category?: string; tag?: string; q?: string; sort?: string }
+    Querystring: { author?: string; cursor?: string; limit?: number; category?: string; tag?: string; q?: string; sort?: string }
   }>, reply: FastifyReply) => {
+    if (request.query.author) {
+      let profileId: string | undefined;
+      try {
+        await request.jwtVerify();
+        profileId = await resolveProfileIdFromUserId(request.user.userId);
+      } catch {
+        profileId = undefined;
+      }
+      const shelf = await listAuthorBooks(request.query.author, profileId);
+      reply.send({ data: shelf, error: null, message: 'Books retrieved' });
+      return;
+    }
+    await app.authenticate(request, reply);
+    if (reply.sent) return;
     const parsed = bookFeedQuerySchema.parse(request.query);
     const result = await getPublicBookFeed(parsed);
 
@@ -395,6 +412,56 @@ export default async function bookRoutes(app: FastifyInstance) {
     });
   });
 
+  app.patch('/:id/unpublish', {
+    schema: {
+      summary: 'Take a published book back to draft',
+      tags: ['books'],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: { type: 'object', additionalProperties: true },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const { userId } = request.user;
+    const { id } = request.params;
+
+    const profileResult = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .limit(1);
+
+    if (profileResult.length === 0) {
+      return reply.code(404).send({
+        data: null,
+        error: { code: 'NOT_FOUND', message: 'Profile not found' },
+        message: 'Profile not found',
+      });
+    }
+
+    const authorId = profileResult[0]!.id;
+    const book = await unpublishBook(authorId, id);
+
+    reply.send({
+      data: book,
+      error: null,
+      message: 'Book unpublished',
+    });
+  });
+
   app.delete('/:id', {
     schema: {
       summary: 'Delete a book',
@@ -447,7 +514,7 @@ export default async function bookRoutes(app: FastifyInstance) {
 
   app.post('/:id/chapters', {
     schema: {
-      summary: 'Add a chapter to a book',
+      summary: 'Add a section: a chapter (own text or a published document), front or back matter, or the contents page',
       tags: ['books'],
       params: {
         type: 'object',
@@ -507,7 +574,7 @@ export default async function bookRoutes(app: FastifyInstance) {
 
   app.patch('/:id/chapters/:chapterId', {
     schema: {
-      summary: 'Update a chapter',
+      summary: "Update a section: title, own text (TipTap JSON), intro/outro, position",
       tags: ['books'],
       params: {
         type: 'object',

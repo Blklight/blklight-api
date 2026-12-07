@@ -18,6 +18,7 @@ import { categories } from '../categories/categories.schema';
 import { normalizeTag, upsertTags } from '../tags/tags.service';
 import { signDocument } from '../signatures/signatures.service';
 import { ValidationError, NotFoundError, ConflictError } from '../../utils/errors';
+import { generateSlug } from '../../utils/slug';
 import { generateToc, ChapterWithDocument } from '../../utils/toc';
 import type {
   CreateBookInput,
@@ -27,7 +28,7 @@ import type {
   ReorderChaptersInput,
   UpdateTocInput,
 } from './books.zod';
-import { getBookTags } from './books.read.service';
+import { getBookTags, chapterCount } from './books.read.service';
 
 export interface Authorship {
   authorName: string;
@@ -36,16 +37,6 @@ export interface Authorship {
   publicIdentifier: string;
   hmac: string;
   signedAt: string;
-}
-
-function generateSlug(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 100);
 }
 
 async function ensureUniqueBookSlug(authorId: string, slug: string, excludeId?: string): Promise<string> {
@@ -144,12 +135,14 @@ async function regenerateToc(bookId: string): Promise<void> {
       position: bookChapters.position,
       introText: bookChapters.introText,
       outroText: bookChapters.outroText,
+      title: bookChapters.title,
+      content: bookChapters.content,
       documentTitle: documents.title,
       documentContent: documents.content,
     })
     .from(bookChapters)
-    .innerJoin(documents, eq(bookChapters.documentId, documents.id))
-    .where(eq(bookChapters.bookId, bookId))
+    .leftJoin(documents, eq(bookChapters.documentId, documents.id))
+    .where(and(eq(bookChapters.bookId, bookId), ne(bookChapters.kind, 'toc')))
     .orderBy(bookChapters.position);
 
   const tocChapters: ChapterWithDocument[] = chapters.map((c) => ({
@@ -160,8 +153,8 @@ async function regenerateToc(bookId: string): Promise<void> {
     outroText: c.outroText,
     document: {
       id: c.documentId,
-      title: c.documentTitle,
-      content: c.documentContent as ChapterWithDocument['document']['content'],
+      title: c.documentTitle ?? c.title ?? '',
+      content: (c.documentContent ?? c.content) as ChapterWithDocument['document']['content'],
     },
   }));
 
@@ -193,12 +186,24 @@ export async function createBook(authorId: string, data: CreateBookInput): Promi
       title: data.title,
       description: data.description ?? null,
       coverImageUrl: data.coverImageUrl ?? null,
+      coverStyle: data.coverStyle ?? null,
+      face: data.face ?? 'serif',
       slug,
       status: 'draft',
       createdAt: now,
       updatedAt: now,
     })
     .returning();
+
+  // Every book starts with its contents page; the author can move or remove it.
+  await db.insert(bookChapters).values({
+    id: createId(),
+    bookId,
+    kind: 'toc',
+    position: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
 
   if (data.categoryId) {
     await setBookCategory(bookId, data.categoryId);
@@ -250,6 +255,14 @@ export async function updateBook(authorId: string, id: string, data: UpdateBookI
     updates.coverImageUrl = data.coverImageUrl;
   }
 
+  if (data.coverStyle !== undefined) {
+    updates.coverStyle = data.coverStyle;
+  }
+
+  if (data.face !== undefined) {
+    updates.face = data.face;
+  }
+
   await db
     .update(books)
     .set(updates)
@@ -286,6 +299,32 @@ export async function updateBook(authorId: string, id: string, data: UpdateBookI
  * @param id - Book ID
  * @returns Published book with authorship
  */
+/**
+ * Takes a published book back to draft: it leaves the shelf and its public page, and keeps its first publication date.
+ * @returns The book, now a draft
+ */
+export async function unpublishBook(authorId: string, id: string): Promise<Book> {
+  const [existing] = await db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, id), isNull(books.deletedAt)))
+    .limit(1);
+
+  if (!existing || existing.authorId !== authorId) {
+    throw new NotFoundError('Book not found');
+  }
+  if (existing.status !== 'published') {
+    throw new ValidationError('Book is not published');
+  }
+
+  const [book] = await db
+    .update(books)
+    .set({ status: 'draft', updatedAt: new Date() })
+    .where(eq(books.id, id))
+    .returning();
+  return book!;
+}
+
 export async function publishBook(authorId: string, id: string): Promise<Book> {
   const [existing] = await db
     .select()
@@ -301,14 +340,26 @@ export async function publishBook(authorId: string, id: string): Promise<Book> {
     throw new ValidationError('Book is already published');
   }
 
-  const chapters = await db
-    .select({ id: bookChapters.id })
+  const sections = await db
+    .select({
+      kind: bookChapters.kind,
+      title: bookChapters.title,
+      content: bookChapters.content,
+      documentId: bookChapters.documentId,
+    })
     .from(bookChapters)
     .where(eq(bookChapters.bookId, id))
-    .limit(1);
+    .orderBy(bookChapters.position);
 
-  if (chapters.length === 0) {
+  if (!sections.some((s) => s.kind === 'chapter')) {
     throw new ValidationError('At least one chapter is required to publish');
+  }
+
+  const empty = sections.filter((s) => s.kind !== 'toc' && !s.documentId && !hasText(s.content));
+  if (empty.length > 0) {
+    throw new ValidationError(
+      `These sections have no text yet: ${empty.map((s) => s.title || s.kind).join(', ')}`
+    );
   }
 
   const cat = await getBookCategory(id);
@@ -362,6 +413,7 @@ export async function publishBook(authorId: string, id: string): Promise<Book> {
     .set({
       status: 'published',
       authorship,
+      publishedAt: existing.publishedAt ?? now,
       updatedAt: now,
     })
     .where(eq(books.id, id));
@@ -402,6 +454,8 @@ export interface BookCard {
   title: string;
   description: string | null;
   coverImageUrl: string | null;
+  coverStyle: unknown;
+  face: string;
   slug: string;
   status: string;
   author: {
@@ -435,7 +489,9 @@ export async function getMyBooks(authorId: string): Promise<BookCard[]> {
       avatarUrl: profiles.avatarUrl,
       updatedAt: books.updatedAt,
       createdAt: books.createdAt,
-      chapterCount: count(bookChapters.id),
+      coverStyle: books.coverStyle,
+      face: books.face,
+      chapterCount,
     })
     .from(books)
     .innerJoin(profiles, eq(books.authorId, profiles.id))
@@ -460,6 +516,8 @@ export async function getMyBooks(authorId: string): Promise<BookCard[]> {
       title: r.title,
       description: r.description,
       coverImageUrl: r.coverImageUrl,
+      coverStyle: r.coverStyle,
+      face: r.face,
       slug: r.slug,
       status: r.status,
       author: {
@@ -496,31 +554,48 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
     throw new NotFoundError('Book not found');
   }
 
-  const [doc] = await db
-    .select()
-    .from(documents)
-    .where(
-      and(
-        eq(documents.id, data.documentId),
-        eq(documents.status, 'published'),
-        eq(documents.authorId, authorId),
-        isNull(documents.deletedAt)
+  const kind = data.kind ?? 'chapter';
+  if (data.documentId) {
+    if (kind !== 'chapter') {
+      throw new ValidationError('Only a chapter can point at a document');
+    }
+    const [doc] = await db
+      .select()
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, data.documentId),
+          eq(documents.status, 'published'),
+          eq(documents.authorId, authorId),
+          isNull(documents.deletedAt)
+        )
       )
-    )
-    .limit(1);
+      .limit(1);
 
-  if (!doc) {
-    throw new ValidationError('Document not found, not published, or not owned by you');
+    if (!doc) {
+      throw new ValidationError('Document not found, not published, or not owned by you');
+    }
+
+    const [existing] = await db
+      .select({ id: bookChapters.id })
+      .from(bookChapters)
+      .where(and(eq(bookChapters.bookId, bookId), eq(bookChapters.documentId, data.documentId)))
+      .limit(1);
+
+    if (existing) {
+      throw new ConflictError('Document is already a chapter in this book');
+    }
   }
 
-  const [existing] = await db
-    .select({ id: bookChapters.id })
-    .from(bookChapters)
-    .where(and(eq(bookChapters.bookId, bookId), eq(bookChapters.documentId, data.documentId)))
-    .limit(1);
-
-  if (existing) {
-    throw new ConflictError('Document is already a chapter in this book');
+  if (kind === 'toc') {
+    const [toc] = await db
+      .select({ id: bookChapters.id })
+      .from(bookChapters)
+      .where(and(eq(bookChapters.bookId, bookId), eq(bookChapters.kind, 'toc')))
+      .limit(1);
+    if (toc) {
+      throw new ConflictError('The book already has a contents page');
+    }
   }
 
   const now = new Date();
@@ -531,7 +606,9 @@ export async function addChapter(authorId: string, bookId: string, data: AddChap
     await tx.insert(bookChapters).values({
       id: chapterId,
       bookId,
-      documentId: data.documentId,
+      kind,
+      title: kind === 'toc' ? null : (data.title ?? null),
+      documentId: data.documentId ?? null,
       position: order.length + 1,
       introText: data.introText ?? null,
       outroText: data.outroText ?? null,
@@ -574,6 +651,21 @@ export async function updateChapter(
   }
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };
+  const section = chapter.book_chapters;
+
+  if (data.content !== undefined) {
+    if (section.kind === 'toc' || section.documentId) {
+      throw new ValidationError('This section takes its text from elsewhere');
+    }
+    updates.content = data.content;
+  }
+
+  if (data.title !== undefined) {
+    if (section.kind === 'toc') {
+      throw new ValidationError('The contents page has no title of its own');
+    }
+    updates.title = data.title;
+  }
 
   if (data.introText !== undefined) {
     updates.introText = data.introText;
@@ -599,6 +691,10 @@ export async function updateChapter(
     .update(bookChapters)
     .set(updates)
     .where(eq(bookChapters.id, chapterId));
+
+  if (data.title !== undefined || data.content !== undefined) {
+    await regenerateToc(section.bookId);
+  }
 
   const [updated] = await db
     .select()
@@ -758,4 +854,13 @@ async function renumberChapters(tx: Tx, bookId: string, order: string[]): Promis
       .set({ position: i + 1, updatedAt: new Date() })
       .where(eq(bookChapters.id, id));
   }
+}
+
+/** Whether TipTap JSON holds any visible text (an image alone counts too). */
+export function hasText(content: unknown): boolean {
+  if (!content || typeof content !== 'object') return false;
+  const node = content as { type?: string; text?: string; content?: unknown[] };
+  if (node.type === 'image') return true;
+  if (typeof node.text === 'string' && node.text.trim()) return true;
+  return Array.isArray(node.content) && node.content.some(hasText);
 }
