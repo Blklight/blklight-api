@@ -433,6 +433,18 @@ describe('document lifecycle (integration)', () => {
     expect(body.data.style.documentHeader).toEqual({});
   });
 
+  it('accepts the geometric typography and rejects unknown ones', async () => {
+    const account = await createAccount('create-geometric');
+    const ok = await api(account, 'POST', '/api/v1/documents', { title: `${PREFIX}Geometric`, type: 'article', typography: 'geometric' });
+    const body = ok.json() as { data: { id: string; style: { typography: string } } };
+    createdDocumentIds.push(body.data.id);
+    expect(ok.statusCode).toBe(201);
+    expect(body.data.style.typography).toBe('geometric');
+
+    const bad = await api(account, 'POST', '/api/v1/documents', { title: `${PREFIX}Comic`, type: 'article', typography: 'comic' });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('never gives a document a slug taken by a profile route', async () => {
     const account = await createAccount('reserved-slug');
     const books = await api(account, 'POST', '/api/v1/documents', { title: 'Books', type: 'article', slug: 'books' });
