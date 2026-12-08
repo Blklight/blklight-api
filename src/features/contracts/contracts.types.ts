@@ -47,8 +47,9 @@ export interface ContractSignature {
 export interface ExternalSignature {
   version: number;
   hash: string;
-  url: string;
+  fileId: string;
   fileName: string;
+  digitallySigned: boolean;
   at: string;
 }
 

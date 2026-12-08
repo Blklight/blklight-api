@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import * as service from './contracts.service';
+import { AppError, ValidationError } from '../../utils/errors';
 import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema } from './contracts.zod';
 
 const TAGS = ['contracts'];
@@ -76,6 +77,35 @@ export default async function contractRoutes(app: FastifyInstance) {
       schema: { summary: 'Freeze a new version and create the public link', tags: TAGS, security: AUTH },
     }, async (request: FastifyRequest<DocParams>, reply) =>
       ok(reply, await service.sendContract(await me(request), request.params.documentId), 'Contract sent'));
+
+    app.post('/contracts/:documentId/external', {
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      schema: { summary: 'Attach the current version signed outside (multipart PDF field "file")', tags: TAGS, security: AUTH },
+    }, async (request: FastifyRequest<DocParams>, reply) => {
+      if (!request.isMultipart()) throw new ValidationError('Expected multipart/form-data with a "file" field');
+      let file: { fileName: string; data: Buffer };
+      try {
+        const part = await request.file();
+        if (!part) throw new ValidationError('Missing "file" field');
+        file = { fileName: part.filename, data: await part.toBuffer() };
+      } catch (err) {
+        if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw new AppError('FILE_TOO_LARGE', 'PDF must be at most 10 MB', 413);
+        if (err instanceof AppError || (err as { statusCode?: number }).statusCode) throw err;
+        throw new ValidationError('Malformed multipart body');
+      }
+      ok(reply, await service.attachExternalPdf(await me(request), request.params.documentId, file), 'Signed PDF attached', 201);
+    });
+
+    app.get('/contracts/:documentId/external/:fileId', {
+      schema: { summary: 'Download a signed PDF attached by the author', tags: TAGS, security: AUTH },
+    }, async (request: FastifyRequest<{ Params: { documentId: string; fileId: string } }>, reply) => {
+      const file = await service.getExternalPdf(await me(request), request.params.documentId, request.params.fileId);
+      reply
+        .header('Content-Type', 'application/pdf')
+        .header('Content-Disposition', `attachment; filename="${encodeURIComponent(file.fileName)}"`)
+        .header('Cache-Control', 'private, no-store')
+        .send(file.data);
+    });
 
     app.post('/contracts/:documentId/link', {
       schema: { summary: 'Revoke or regenerate the public link', tags: TAGS, security: AUTH, body: toJsonSchema(linkActionSchema) },

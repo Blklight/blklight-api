@@ -112,7 +112,7 @@ export async function buildApp() {
       new RateLimitError(`Rate limit exceeded, retry in ${context.after}`),
   });
 
-  // Only the uploads route reads multipart; one file, capped at 10 MB.
+  // Only uploads and signed contract PDFs read multipart; one file, capped at 10 MB.
   await app.register(multipart, {
     limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 },
   });

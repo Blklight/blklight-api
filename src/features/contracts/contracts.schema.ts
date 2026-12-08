@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { documents } from '../documents/documents.schema';
 
 /**
@@ -25,3 +25,28 @@ export const contracts = pgTable(
 );
 
 export type ContractRow = typeof contracts.$inferSelect;
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * PDFs of a frozen copy signed outside the platform (e.g. gov.br). Kept in the
+ * database, not the public bucket: they carry the parties' CPF/CNPJ and are
+ * served only to the document's author.
+ */
+export const contractFiles = pgTable(
+  'contract_files',
+  {
+    id: text('id').primaryKey(),
+    contractId: text('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    fileName: text('file_name').notNull(),
+    bytes: integer('bytes').notNull(),
+    /** Has a /ByteRange signature dictionary; not a validation of the certificate. */
+    digitallySigned: boolean('digitally_signed').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('contract_files_contract_idx').on(t.contractId)]
+);

@@ -26,6 +26,7 @@ import { buildApp } from '../../src/app';
 import { createUser } from '../../src/features/auth/auth.service';
 import { profiles } from '../../src/features/profiles/profiles.schema';
 import { documentTypes } from '../../src/features/documents/documents.schema';
+import { platformApps, userApps } from '../../src/features/platform-apps/platform-apps.schema';
 import { purgeRows } from './helpers/purge';
 
 const sql = postgres(SQL_URL, { max: 1 });
@@ -102,7 +103,38 @@ beforeAll(async () => {
   if (!contractType) await db.insert(documentTypes).values({ id: createId(), name: 'contract' });
   alice = await createAccount('alice');
   carol = await createAccount('carol');
+  const [invoicesApp] = await db.select().from(platformApps).where(eq(platformApps.slug, 'invoices')).limit(1);
+  await db.insert(userApps).values({ id: createId(), profileId: alice.profileId, appId: invoicesApp!.id });
 });
+
+function pdfUpload(account: Account, documentId: string, body: string) {
+  const boundary = '----ctr';
+  const payload = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="assinado.pdf"\r\nContent-Type: application/pdf\r\n\r\n${body}\r\n--${boundary}--\r\n`
+  );
+  return app.inject({
+    method: 'POST',
+    url: `/api/v1/contracts/${documentId}/external`,
+    headers: { authorization: `Bearer ${account.token}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+    payload,
+  });
+}
+
+/** A sent quote linking `contractId`, for the invoice integration. */
+async function quoteWithContract(contractId: string) {
+  const client = await call(alice, 'POST', '/api/v1/invoices/clients?owner=me', { name: 'Acme', email: '', taxId: '', address: '', notes: '' });
+  const q = (await call(alice, 'POST', '/api/v1/invoices', { owner: 'me', kind: 'quote', projectName: 'Site' })).data;
+  const item = { id: 'i1', type: 'fixed', name: 'Site', hours: 0, complexity: 'medium', quantity: 1, unitPriceCents: 10000 };
+  const { id: _id, owner: _o, kind: _k, status: _s, number: _n, publicToken: _p, createdAt: _c, updatedAt: _u, ...rest } = q;
+  const draft = {
+    clientId: client.data.id, projectName: 'Site', description: rest.description, contingencyPct: 0, discountType: rest.discountType,
+    discountValue: 0, taxLabel: '', taxPct: 0, taxMode: rest.taxMode, hoursPerDay: rest.hoursPerDay, currency: 'BRL',
+    issueDate: rest.issueDate, dueDate: null, validUntil: null, terms: '', notes: '', items: [item],
+    contractDocumentId: contractId, contractTitle: null,
+  };
+  expect((await call(alice, 'PUT', `/api/v1/invoices/${q.id}`, draft)).status).toBe(200);
+  return (await call(alice, 'POST', `/api/v1/invoices/${q.id}/send`)).data;
+}
 
 afterAll(async () => {
   const runUsers = await sql<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`${PREFIX}%`}`;
@@ -189,5 +221,40 @@ describe('contracts API', () => {
     const revoked = await call(alice, 'POST', `/api/v1/contracts/${sent.documentId}/link`, { action: 'revoke' });
     expect(revoked.data.publicToken).toBeNull();
     expect((await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).status).toBe(404);
+  });
+
+  it('attaches a PDF signed outside, privately, and marks the contract signed', async () => {
+    const sent = await sentContract(alice);
+    expect((await pdfUpload(alice, sent.documentId, 'not a pdf')).json().error.code).toBe('NOT_A_PDF');
+    expect((await pdfUpload(carol, sent.documentId, '%PDF-1.7')).statusCode).toBe(404);
+
+    const res = await pdfUpload(alice, sent.documentId, '%PDF-1.7 /ByteRange [0 1 2 3] %%EOF');
+    expect(res.statusCode).toBe(201);
+    const after = res.json().data;
+    expect(after.status).toBe('signed');
+    expect(after.external[0]).toMatchObject({ version: 1, hash: sent.snapshot.hash, digitallySigned: true, fileName: 'assinado.pdf' });
+
+    const url = `/api/v1/contracts/${sent.documentId}/external/${after.external[0].fileId}`;
+    const download = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${alice.token}` } });
+    expect(download.headers['content-type']).toBe('application/pdf');
+    expect(download.body).toContain('/ByteRange');
+    expect((await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${carol.token}` } })).statusCode).toBe(404);
+  });
+
+  it('lets a quote skip "Li e aceito" only when its contract copy is the signed one', async () => {
+    const sent = await sentContract(alice);
+    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).data;
+    await call(null, 'POST', `/api/v1/public/contracts/${sent.publicToken}/sign`, { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash });
+
+    const quote = await quoteWithContract(sent.documentId);
+    expect(quote.contractSnapshot.signature).toMatchObject({ name: 'Maria Cliente', via: 'link', version: 1 });
+    const approved = await call(null, 'POST', `/api/v1/public/invoices/${quote.publicToken}/decision`, { decision: 'approve', name: 'Maria', acceptContract: false });
+    expect(approved.data.status).toBe('approved');
+
+    await call(alice, 'PATCH', `/api/v1/documents/${sent.documentId}`, { title: `${PREFIX}contrato editado` });
+    const stale = await quoteWithContract(sent.documentId);
+    expect(stale.contractSnapshot.signature).toBeNull();
+    expect((await call(null, 'POST', `/api/v1/public/invoices/${stale.publicToken}/decision`, { decision: 'approve', name: 'Maria', acceptContract: false })).code)
+      .toBe('CONTRACT_NOT_ACCEPTED');
   });
 });

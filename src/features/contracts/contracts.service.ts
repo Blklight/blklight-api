@@ -4,7 +4,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
 import { documents, documentStyles, documentTypes } from '../documents/documents.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
-import { contracts, type ContractRow } from './contracts.schema';
+import { contractFiles, contracts, type ContractRow } from './contracts.schema';
 import { contractHash, emptyData, isExpired } from './contracts.rules';
 import { normalizeTaxId, taxIdKind } from './contracts.tax-id';
 import type {
@@ -161,6 +161,63 @@ export function setPublicLink(profileId: string, documentId: string, action: 're
     state.publicToken = action === 'regenerate' ? randomToken() : null;
     log(state.data, action === 'regenerate' ? 'link_regenerated' : 'link_revoked');
   });
+}
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+/** The owner attaches the current version signed outside (gov.br etc.); the contract counts as signed. */
+export function attachExternalPdf(profileId: string, documentId: string, file: { fileName: string; data: Buffer }) {
+  if (file.data.length > MAX_PDF_BYTES) throw contractError('FILE_TOO_LARGE', 413);
+  if (file.data.subarray(0, 5).toString('latin1') !== '%PDF-') throw contractError('NOT_A_PDF', 422);
+  return mutate(profileId, documentId, async (state, _doc, tx) => {
+    const snapshot = state.data.snapshot;
+    if (!snapshot || (state.status !== 'sent' && state.status !== 'signed')) throw contractError('INVALID_TRANSITION');
+    const [row] = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
+    const fileId = createId();
+    const fileName = file.fileName.replace(/[^\w.\- ]/g, '_').slice(0, 200) || 'contrato-assinado.pdf';
+    const digitallySigned = file.data.includes('/ByteRange');
+    await tx.insert(contractFiles).values({
+      id: fileId,
+      contractId: row!.id,
+      version: snapshot.version,
+      fileName,
+      bytes: file.data.length,
+      digitallySigned,
+      data: file.data,
+    });
+    state.status = 'signed';
+    state.data.external.push({ version: snapshot.version, hash: snapshot.hash, fileId, fileName, digitallySigned, at: new Date().toISOString() });
+    log(state.data, 'external_signed', fileName);
+  });
+}
+
+export async function getExternalPdf(profileId: string, documentId: string, fileId: string) {
+  await loadDoc(db, profileId, documentId);
+  const [file] = await db
+    .select({ fileName: contractFiles.fileName, data: contractFiles.data })
+    .from(contractFiles)
+    .innerJoin(contracts, eq(contractFiles.contractId, contracts.id))
+    .where(and(eq(contractFiles.id, fileId), eq(contracts.documentId, documentId)))
+    .limit(1);
+  if (!file) throw new NotFoundError('File not found');
+  return file;
+}
+
+/**
+ * Signature of a contract document as it stands now, for an invoice that links it:
+ * only when it is signed and the document still matches the signed copy.
+ */
+export async function currentSignature(tx: Db, documentId: string, title: string, content: unknown) {
+  const [row] = await tx.select().from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
+  if (!row || row.status !== 'signed') return null;
+  const data = dataOf(row);
+  const snapshot = data.snapshot;
+  if (!snapshot || contractHash(title, content, data.fields) !== snapshot.hash) return null;
+  const link = [...data.signatures].reverse().find((s) => s.version === snapshot.version);
+  const external = [...data.external].reverse().find((s) => s.version === snapshot.version);
+  if (link) return { name: link.name, at: link.at, version: snapshot.version, hash: snapshot.hash, via: 'link' as const };
+  if (external) return { name: null, at: external.at, version: snapshot.version, hash: snapshot.hash, via: 'external' as const };
+  return null;
 }
 
 // ── Public (token only) ───────────────────────────────────────────────────
