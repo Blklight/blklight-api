@@ -44,6 +44,7 @@ import organizationRoutes from './features/organizations/organizations.routes';
 import adminRoutes from './features/admin/admin.routes';
 import uploadsRoutes from './features/uploads/uploads.routes';
 import invoiceRoutes from './features/invoices/invoices.routes';
+import contractRoutes from './features/contracts/contracts.routes';
 
 export async function buildApp() {
   const app = Fastify({
@@ -297,6 +298,7 @@ export async function buildApp() {
   await app.register(adminRoutes, { prefix: '/api/v1' });
   await app.register(uploadsRoutes, { prefix: '/api/v1/uploads' });
   await app.register(invoiceRoutes, { prefix: '/api/v1' });
+  await app.register(contractRoutes, { prefix: '/api/v1' });
 
   const startTime = Date.now();
   app.get('/health', async (_request, _reply) => ({

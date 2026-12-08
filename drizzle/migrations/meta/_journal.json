@@ -232,6 +232,13 @@
       "when": 1796600362359,
       "tag": "0036_books_published_at",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796744157514,
+      "tag": "0037_contracts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,89 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { toJsonSchema } from '../../utils/json-schema';
+import { resolveProfileIdFromUserId } from '../../utils/profile';
+import * as service from './contracts.service';
+import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema } from './contracts.zod';
+
+const TAGS = ['contracts'];
+const AUTH = [{ bearerAuth: [] }];
+
+type DocParams = { Params: { documentId: string } };
+type TokenParams = { Params: { token: string } };
+
+const ok = (reply: FastifyReply, data: unknown, message: string, code = 200) =>
+  reply.code(code).send({ data, error: null, message });
+
+const me = (request: FastifyRequest) => resolveProfileIdFromUserId(request.user.userId);
+
+/**
+ * Contracts: the sending state of contract-type documents. /contracts needs a
+ * session and the document's author; /public/contracts/:token is the client's
+ * link and needs only the token. Not gated by any platform app.
+ */
+export default async function contractRoutes(app: FastifyInstance) {
+  // ── Public link (no session) ──
+  app.get('/public/contracts/:token', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+    schema: { summary: 'Read a sent contract through its public link', tags: TAGS },
+  }, async (request: FastifyRequest<TokenParams>, reply) => {
+    // Optional session: the author's own visits must not count as "viewed".
+    let viewer: string | null = null;
+    try {
+      await request.jwtVerify();
+      viewer = await me(request);
+    } catch {
+      viewer = null;
+    }
+    ok(reply, await service.getPublicContract(request.params.token, viewer), 'Contract retrieved');
+  });
+
+  app.post('/public/contracts/:token/sign', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { summary: 'Sign the frozen copy through the public link', tags: TAGS, body: toJsonSchema(signSchema) },
+  }, async (request: FastifyRequest<TokenParams>, reply) => {
+    const body = signSchema.parse(request.body);
+    const ua = request.headers['user-agent'] ?? '';
+    ok(reply, await service.signContract(request.params.token, body, request.ip, ua), 'Contract signed');
+  });
+
+  app.post('/public/contracts/:token/decline', {
+    config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    schema: { summary: 'Decline the contract through the public link', tags: TAGS, body: toJsonSchema(declineSchema) },
+  }, async (request: FastifyRequest<TokenParams>, reply) =>
+    ok(reply, await service.declineContract(request.params.token, declineSchema.parse(request.body)), 'Contract declined'));
+
+  await app.register(async function protectedContracts(app: FastifyInstance) {
+    app.addHook('preHandler', async (request, reply) => {
+      await app.authenticate(request, reply);
+    });
+
+    app.get('/contracts', {
+      schema: { summary: 'List the caller\'s contract documents with their sending state', tags: TAGS, security: AUTH },
+    }, async (request, reply) => ok(reply, await service.listContracts(await me(request)), 'Contracts retrieved'));
+
+    app.get('/contracts/:documentId', {
+      schema: { summary: 'Get the sending state of a contract document', tags: TAGS, security: AUTH },
+    }, async (request: FastifyRequest<DocParams>, reply) =>
+      ok(reply, await service.getContract(await me(request), request.params.documentId), 'Contract retrieved'));
+
+    app.put('/contracts/:documentId', {
+      schema: { summary: 'Save the contract fields (parties, value, dates)', tags: TAGS, security: AUTH, body: toJsonSchema(contractFieldsSchema) },
+    }, async (request: FastifyRequest<DocParams>, reply) =>
+      ok(reply, await service.saveFields(await me(request), request.params.documentId, contractFieldsSchema.parse(request.body)), 'Contract saved'));
+
+    app.post('/contracts/:documentId/send', {
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      schema: { summary: 'Freeze a new version and create the public link', tags: TAGS, security: AUTH },
+    }, async (request: FastifyRequest<DocParams>, reply) =>
+      ok(reply, await service.sendContract(await me(request), request.params.documentId), 'Contract sent'));
+
+    app.post('/contracts/:documentId/link', {
+      schema: { summary: 'Revoke or regenerate the public link', tags: TAGS, security: AUTH, body: toJsonSchema(linkActionSchema) },
+    }, async (request: FastifyRequest<DocParams>, reply) =>
+      ok(
+        reply,
+        await service.setPublicLink(await me(request), request.params.documentId, linkActionSchema.parse(request.body).action),
+        'Link updated'
+      ));
+  });
+}
