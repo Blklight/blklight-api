@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { httpUrlSchema } from '../../utils/url';
 
 const styleFields = {
-  typography: z.enum(['sans', 'serif', 'mono']).optional(),
+  typography: z.enum(['sans', 'serif', 'mono', 'geometric']).optional(),
   paperStyle: z.record(z.string(), z.unknown()).nullable().optional(),
   paperTexture: z.record(z.string(), z.unknown()).nullable().optional(),
   coverSettings: z.record(z.string(), z.unknown()).nullable().optional(),
