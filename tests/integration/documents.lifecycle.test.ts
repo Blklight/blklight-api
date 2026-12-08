@@ -57,6 +57,7 @@ import { documents, documentStyles, documentTypes } from '../../src/features/doc
 import { documentCategories, categories } from '../../src/features/categories/categories.schema';
 import { documentTags, tags } from '../../src/features/tags/tags.schema';
 import { documentLikes } from '../../src/features/likes/likes.schema';
+import { documentBookmarks } from '../../src/features/bookmarks/bookmarks.schema';
 import {
   emailVerifications,
   passwordResets,
@@ -85,6 +86,7 @@ const COUNTED_TABLES = [
   'document_categories',
   'document_tags',
   'document_likes',
+  'document_bookmarks',
   'tags',
   'categories',
   'email_queue',
@@ -289,6 +291,7 @@ afterAll(async () => {
 
       if (documentIds.length > 0) {
         await db.delete(documentLikes).where(inArray(documentLikes.documentId, documentIds));
+        await db.delete(documentBookmarks).where(inArray(documentBookmarks.documentId, documentIds));
         await db.delete(documentTags).where(inArray(documentTags.documentId, documentIds));
         await db.delete(documentCategories).where(inArray(documentCategories.documentId, documentIds));
         await db.delete(documentStyles).where(inArray(documentStyles.documentId, documentIds));
@@ -506,9 +509,10 @@ describe('document lifecycle (integration)', () => {
 
     const res = await api(null, 'GET', `/api/v1/documents/${account.username}/${slug}`);
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { data: { slug: string; title: string; username: string } };
+    const body = res.json() as { data: { slug: string; title: string; username: string; updatedAt: string } };
     expect(body.data.slug).toBe(slug);
     expect(body.data.title).toBe(`${PREFIX}Public Read`);
+    expect(Number.isNaN(Date.parse(body.data.updatedAt))).toBe(false);
 
     const missing = await api(null, 'GET', `/api/v1/documents/${account.username}/does-not-exist`);
     expect(missing.statusCode).toBe(404);
@@ -815,6 +819,24 @@ describe('publish error contract', () => {
     expect(body.data.status).toBe('published');
     expect(body.data.publishedAt).toBeTruthy();
     expect(body.data.authorship?.publicIdentifier).toMatch(/^PLT-/);
+  });
+});
+
+describe('bookmark state', () => {
+  it('tells the reader whether they saved a document', async () => {
+    const account = await createAccount('bookmark');
+    const { id } = await createDraft(account, `${PREFIX}Saved`);
+    await api(account, 'PATCH', `/api/v1/documents/${id}/publish`);
+
+    const anon = await api(null, 'GET', `/api/v1/documents/${id}/bookmark`);
+    expect(anon.statusCode).toBe(401);
+
+    const before = await api(account, 'GET', `/api/v1/documents/${id}/bookmark`);
+    expect((before.json() as { data: { bookmarked: boolean } }).data.bookmarked).toBe(false);
+
+    await api(account, 'POST', `/api/v1/documents/${id}/bookmark`);
+    const after = await api(account, 'GET', `/api/v1/documents/${id}/bookmark`);
+    expect((after.json() as { data: { bookmarked: boolean } }).data.bookmarked).toBe(true);
   });
 });
 

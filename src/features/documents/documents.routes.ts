@@ -141,6 +141,7 @@ const DOCUMENT_FULL_SCHEMA = {
     coverImageUrl: { type: ['string', 'null'] },
     slug: { type: 'string' },
     publishedAt: { type: 'string' },
+    updatedAt: { type: 'string' },
     typeName: { type: 'string' },
     author: AUTHOR_SCHEMA,
     style: STYLE_SCHEMA,
