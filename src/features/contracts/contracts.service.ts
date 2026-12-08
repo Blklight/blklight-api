@@ -272,17 +272,19 @@ async function withToken<T>(token: string, fn: (state: State, row: ContractRow, 
   });
 }
 
-/** First read by someone other than the author records "viewed". */
-export function getPublicContract(token: string, viewerProfileId: string | null) {
+export const getPublicContract = (token: string) => withToken(token, toPublic);
+
+/**
+ * Reading is server-rendered without a session, so the browser reports the
+ * view separately: the first one by someone other than the author records "viewed".
+ */
+export function markContractSeen(token: string, viewerProfileId: string | null) {
   return withToken(token, async (state, row, tx) => {
-    if (!state.data.viewedAt) {
-      const [doc] = await tx.select({ authorId: documents.authorId }).from(documents).where(eq(documents.id, row.documentId)).limit(1);
-      if (doc?.authorId !== viewerProfileId) {
-        state.data.viewedAt = new Date().toISOString();
-        log(state.data, 'viewed');
-      }
-    }
-    return toPublic(state);
+    if (state.data.viewedAt) return;
+    const [doc] = await tx.select({ authorId: documents.authorId }).from(documents).where(eq(documents.id, row.documentId)).limit(1);
+    if (doc?.authorId === viewerProfileId) return;
+    state.data.viewedAt = new Date().toISOString();
+    log(state.data, 'viewed');
   });
 }
 

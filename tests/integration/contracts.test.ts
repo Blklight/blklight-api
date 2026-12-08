@@ -186,9 +186,10 @@ describe('contracts API', () => {
   it('signs with name, CPF, IP, browser and hash; records the first outside view', async () => {
     const sent = await sentContract(alice);
     const token = sent.publicToken;
-    await call(alice, 'GET', `/api/v1/public/contracts/${token}`);
-    expect((await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data.viewedAt).toBeNull();
+    await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${token}/seen`, headers: { authorization: `Bearer ${alice.token}` } });
     const pub = (await call(null, 'GET', `/api/v1/public/contracts/${token}`)).data;
+    expect((await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data.viewedAt).toBeNull();
+    expect((await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${token}/seen` })).statusCode).toBe(204);
     expect((await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data.viewedAt).not.toBeNull();
 
     const base = { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash };

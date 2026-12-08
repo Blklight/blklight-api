@@ -26,6 +26,12 @@ export default async function contractRoutes(app: FastifyInstance) {
   app.get('/public/contracts/:token', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     schema: { summary: 'Read a sent contract through its public link', tags: TAGS },
+  }, async (request: FastifyRequest<TokenParams>, reply) =>
+    ok(reply, await service.getPublicContract(request.params.token), 'Contract retrieved'));
+
+  app.post('/public/contracts/:token/seen', {
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    schema: { summary: 'Record the first view of the public link (the author\'s own visits do not count)', tags: TAGS },
   }, async (request: FastifyRequest<TokenParams>, reply) => {
     // Optional session: the author's own visits must not count as "viewed".
     let viewer: string | null = null;
@@ -35,7 +41,8 @@ export default async function contractRoutes(app: FastifyInstance) {
     } catch {
       viewer = null;
     }
-    ok(reply, await service.getPublicContract(request.params.token, viewer), 'Contract retrieved');
+    await service.markContractSeen(request.params.token, viewer);
+    reply.code(204).send();
   });
 
   app.post('/public/contracts/:token/sign', {
