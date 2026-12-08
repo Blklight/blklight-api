@@ -27,6 +27,9 @@ export interface ContractSnapshot {
   content: unknown;
   /** The document_styles row at send time (letterhead, footer, paper), without ids. */
   style: Record<string, unknown> | null;
+  /** For the letterhead markers ({{autor}}, {{publicador}}) at send time. */
+  author: { username: string; displayName: string | null };
+  organization: { name: string } | null;
   fields: ContractFields;
   /** SHA-256 of canonical JSON of title, content and fields. */
   hash: string;

@@ -3,6 +3,8 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
 import { documents, documentStyles, documentTypes } from '../documents/documents.schema';
+import { profiles } from '../profiles/profiles.schema';
+import { organizations } from '../organizations/organizations.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
 import { contractFiles, contracts, type ContractRow } from './contracts.schema';
 import { contractHash, emptyData, isExpired } from './contracts.rules';
@@ -138,6 +140,15 @@ export function sendContract(profileId: string, documentId: string) {
     if (!fields.parties.some((p) => p.role === 'client')) throw contractError('MISSING_CLIENT_PARTY', 422);
     const [style] = await tx.select().from(documentStyles).where(eq(documentStyles.documentId, doc.id)).limit(1);
     const { id: _id, documentId: _doc, updatedAt: _at, ...frozenStyle } = style ?? ({} as Record<string, unknown>);
+    const [author] = await tx
+      .select({ username: profiles.username, displayName: profiles.displayName })
+      .from(profiles)
+      .innerJoin(documents, eq(documents.authorId, profiles.id))
+      .where(eq(documents.id, doc.id))
+      .limit(1);
+    const [org] = doc.organizationId
+      ? await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, doc.organizationId)).limit(1)
+      : [];
     state.version += 1;
     state.status = 'sent';
     state.publicToken ??= randomToken();
@@ -147,6 +158,8 @@ export function sendContract(profileId: string, documentId: string) {
       title: doc.title,
       content: doc.content,
       style: style ? frozenStyle : null,
+      author: author!,
+      organization: org ?? null,
       fields,
       hash: contractHash(doc.title, doc.content, fields),
       sentAt: new Date().toISOString(),

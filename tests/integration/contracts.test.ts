@@ -175,6 +175,7 @@ describe('contracts API', () => {
 
     const pub = await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`);
     expect(pub.data.snapshot.title).toBe(`${PREFIX}contrato`);
+    expect(pub.data.snapshot.author.username).toContain('alice');
     expect(pub.data).not.toHaveProperty('events');
 
     const resent = await call(alice, 'POST', `/api/v1/contracts/${sent.documentId}/send`);
