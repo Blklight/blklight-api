@@ -47,3 +47,24 @@ export function formatTaxId(raw: string) {
   if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
   return raw;
 }
+
+/** The kinds of document a party can be identified by; only CPF and CNPJ have check digits. */
+export const ID_TYPES = ['cpf', 'cnpj', 'rg', 'passport', 'other'] as const;
+export type IdType = (typeof ID_TYPES)[number];
+
+/** A type for a number saved without one (before types existed): CPF/CNPJ when valid, else "other" (CPF when empty). */
+export const guessIdType = (raw: string): IdType => taxIdKind(raw) ?? (raw.trim() ? 'other' : 'cpf');
+
+/** The party's document type, saved or guessed. */
+export const partyIdType = (party: { idType?: IdType | null; taxId: string }): IdType =>
+  party.idType ?? guessIdType(party.taxId);
+
+/** CPF and CNPJ must pass their check digits; any other type needs at least 3 letters or digits. */
+export function validDocument(raw: string, type: IdType) {
+  if (type === 'cpf' || type === 'cnpj') return taxIdKind(raw) === type;
+  return normalizeTaxId(raw).length >= 3;
+}
+
+/** CPF and CNPJ with their punctuation; any other document as typed. */
+export const formatDocument = (raw: string, type: IdType) =>
+  type === 'cpf' || type === 'cnpj' ? formatTaxId(raw) : raw.trim();
