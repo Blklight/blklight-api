@@ -251,6 +251,14 @@ describe('contracts API', () => {
     }));
     const [contractor, client_] = saved.data.fields.parties;
     expect(contractor.id).toBeTruthy();
+    // Ids made by the client are kept; a repeated id is refused.
+    const ownId = '0b4c2a1e-1111-4222-8333-944455556666';
+    const kept = await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [{ ...client, id: ownId }] }));
+    expect(kept.data.fields.parties[0].id).toBe(ownId);
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [{ ...client, id: ownId }, { ...client, id: ownId }] }))).status).toBe(400);
+    await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({
+      parties: [{ role: 'contractor', name: 'Alice', taxId: '', email: '', address: '', username: `@${alice.username}`, id: contractor.id }, { ...client, id: client_.id }],
+    }));
     expect(contractor.username).toBe(alice.username);
     await call(alice, 'PATCH', `/api/v1/documents/${id}`, {
       content: { type: 'doc', content: [
