@@ -124,7 +124,6 @@ export interface Contract extends ContractData {
   outdated: boolean;
   /** Platform signatures of the current version over the signers it expects. */
   progress: { signed: number; total: number };
-  /** Filled on single-contract reads and writes; empty in the list. */
   signers: ContractSigner[];
 }
 

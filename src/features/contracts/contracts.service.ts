@@ -182,7 +182,14 @@ export async function listContracts(profileId: string): Promise<Contract[]> {
     .leftJoin(contracts, eq(contracts.documentId, documents.id))
     .where(isContractOf(profileId))
     .orderBy(desc(documents.updatedAt));
-  return rows.map(({ doc, row }) => toContract(doc, row));
+  const ids = rows.flatMap(({ row }) => (row ? [row.id] : []));
+  const signerRows = ids.length ? await db.select().from(contractSigners).where(inArray(contractSigners.contractId, ids)) : [];
+  const profileIds = signerRows.map((r) => r.profileId).filter((id): id is string => !!id);
+  const names = profileIds.length
+    ? await db.select({ id: profiles.id, username: profiles.username }).from(profiles).where(inArray(profiles.id, profileIds))
+    : [];
+  const usernames = new Map(names.map((n) => [n.id, n.username]));
+  return rows.map(({ doc, row }) => toContract(doc, row, signerRows.filter((r) => r.contractId === row?.id), usernames));
 }
 
 export async function getContract(profileId: string, documentId: string): Promise<Contract> {
