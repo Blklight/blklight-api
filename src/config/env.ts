@@ -116,6 +116,8 @@ const envSchema = z
     CONTRACT_SEAL_KEY: z.string().min(40).optional(),
     /** Earlier seal public keys (SPKI DER, base64, comma-separated): old seals keep verifying after a rotation. */
     CONTRACT_SEAL_RETIRED_KEYS: z.string().optional(),
+    /** RFC 3161 time-stamp authority for contract seals; empty turns it off. */
+    CONTRACT_TSA_URL: z.union([z.string().url(), z.literal('')]).default('http://timestamp.digicert.com'),
     GITHUB_CLIENT_ID: z.string().min(1).optional(),
     GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),

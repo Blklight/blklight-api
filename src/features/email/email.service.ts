@@ -62,6 +62,25 @@ async function enqueueEmail(to: string, subject: string, html: string): Promise<
   await db.insert(emailQueue).values(newEmail);
 }
 
+/**
+ * Queues and sends at once, for mail that cannot wait for the batch (codes that
+ * expire in minutes). A failed send stays pending for the queue to retry.
+ */
+async function sendEmailNow(to: string, subject: string, html: string): Promise<void> {
+  if (!features.email) throw new ValidationError('Email is disabled.');
+  const count = await getDailySentCount();
+  if (count >= env.EMAIL_DAILY_LIMIT) throw new ValidationError('Daily email limit reached. Please try again tomorrow.');
+  const id = createId();
+  await db.insert(emailQueue).values({ id, to, subject, html, status: 'pending', attempts: 0, lastError: null, scheduledAt: new Date(), sentAt: null, createdAt: new Date() });
+  try {
+    await getResend().emails.send({ from: env.EMAIL_FROM, to, subject, html });
+    await db.update(emailQueue).set({ status: 'sent', sentAt: new Date() }).where(eq(emailQueue.id, id));
+  } catch (err) {
+    await db.update(emailQueue).set({ attempts: 1, lastError: (err as Error).message }).where(eq(emailQueue.id, id));
+    throw err;
+  }
+}
+
 async function sendVerificationEmail(
   userId: string,
   email: string,
@@ -321,6 +340,7 @@ function startEmailQueue(): void {
 export {
   getDailySentCount,
   enqueueEmail,
+  sendEmailNow,
   sendVerificationEmail,
   verifyEmail,
   sendWelcomeEmail,

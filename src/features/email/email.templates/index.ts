@@ -2,6 +2,7 @@ import { render } from '@react-email/render';
 import { VerificationEmail } from './verification';
 import { WelcomeEmail } from './welcome';
 import { PasswordResetEmail } from './password-reset';
+import { SignCodeEmail } from './sign-code';
 
 export async function renderVerificationEmail(props: {
   username: string;
@@ -24,4 +25,12 @@ export async function renderPasswordResetEmail(props: {
   expiresInMinutes: number;
 }): Promise<string> {
   return render(PasswordResetEmail(props));
+}
+
+export async function renderSignCodeEmail(props: {
+  code: string;
+  title: string;
+  expiresInMinutes: number;
+}): Promise<string> {
+  return render(SignCodeEmail(props));
 }

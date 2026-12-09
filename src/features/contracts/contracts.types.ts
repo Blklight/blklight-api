@@ -15,6 +15,8 @@ export interface Party {
   /** Blklight account that must sign this party's area, logged in (without "@"). */
   username?: string;
   email: string;
+  /** Signs only after typing a code sent to `email`. */
+  emailCode?: boolean;
   address: string;
 }
 
@@ -55,6 +57,8 @@ export interface ContractSignature {
   idType?: IdType;
   /** The signing party; absent on signatures from before signers existed. */
   partyId?: string;
+  /** Set when the party typed a code sent to this (masked) address before signing. */
+  emailVerified?: string;
   at: string;
   ip: string;
   userAgent: string;
@@ -97,7 +101,8 @@ export interface SealRecord {
   contract: { title: string; version: number; hash: string; sentAt: string };
   author: string;
   organization: string | null;
-  signers: { role: PartyRole; party: string; name: string; document: string; idType: IdType; at: string }[];
+  /** `emailVerified`: the masked address a code was confirmed at, when the party used one. */
+  signers: { role: PartyRole; party: string; name: string; document: string; idType: IdType; at: string; emailVerified?: string }[];
   /** SHA-256 of the attached PDF's bytes, so the file itself can be checked. */
   external: { fileName: string; sha256: string; digitallySigned: boolean } | null;
   sealedAt: string;
@@ -150,6 +155,8 @@ export interface Contract extends ContractData {
   /** Platform signatures of the current version over the signers it expects. */
   progress: { signed: number; total: number };
   signers: ContractSigner[];
+  /** Whether parties can be asked to confirm a code by email (the email feature is on). */
+  emailCodeAvailable: boolean;
 }
 
 export type PublicSignature = Pick<ContractSignature, 'name' | 'taxId' | 'idType' | 'at' | 'hash' | 'version' | 'partyId'>;
@@ -164,7 +171,8 @@ export interface PublicContract {
   /** This version's signature per signing party. */
   signatures: { partyId: string; signature: PublicSignature | null }[];
   /** The party this link signs for; null on the contract's view-only link. */
-  me: { partyId: string; username: string | null } | null;
+  /** `email`: masked address the code goes to, when this party signs with a code. */
+  me: { partyId: string; username: string | null; email: string | null } | null;
   external: Pick<ExternalSignature, 'at' | 'hash' | 'version'> | null;
   /** This version's seal, once every signer signed (or a signed PDF was attached). */
   seal: ContractSeal | null;
@@ -176,6 +184,8 @@ export interface PublicSeal {
   keyId: string;
   signature: string;
   valid: boolean;
+  /** RFC 3161 timestamp over the record; null while pending or with no TSA. */
+  timestamp: { tsa: string; at: string; token: string } | null;
 }
 
 /** A contract waiting for the caller's signature (the "Para assinar" tab). */

@@ -12,8 +12,19 @@ vi.mock('../../src/config/env', async () => {
   const actual = await vi.importActual<typeof import('../../src/config/env')>('../../src/config/env');
   return {
     ...actual,
-    env: { ...actual.env, FEATURE_EMAIL: false, FEATURE_OAUTH: false, FEATURE_MEMORY: false, LOG_LEVEL: 'silent' },
+    env: { ...actual.env, FEATURE_EMAIL: false, FEATURE_OAUTH: false, FEATURE_MEMORY: false, LOG_LEVEL: 'silent', CONTRACT_TSA_URL: '' },
   };
+});
+
+// Mutable so a test can turn email on; the sender is a spy that keeps the codes.
+vi.mock('../../src/config/features', async () => {
+  const actual = await vi.importActual<typeof import('../../src/config/features')>('../../src/config/features');
+  return { ...actual, features: { ...actual.features, email: false } };
+});
+const sentEmails: { to: string; html: string }[] = [];
+vi.mock('../../src/features/email/email.service', async () => {
+  const actual = await vi.importActual<typeof import('../../src/features/email/email.service')>('../../src/features/email/email.service');
+  return { ...actual, sendEmailNow: vi.fn(async (to: string, _subject: string, html: string) => void sentEmails.push({ to, html })) };
 });
 
 import postgres from 'postgres';
@@ -23,6 +34,8 @@ import { createId } from '@paralleldrive/cuid2';
 import type { FastifyInstance } from 'fastify';
 import { db } from '../../src/db/index';
 import { env } from '../../src/config/env';
+import { features } from '../../src/config/features';
+import { stampSeal } from '../../src/features/contracts/contracts.service';
 import { buildApp } from '../../src/app';
 import { createUser } from '../../src/features/auth/auth.service';
 import { profiles } from '../../src/features/profiles/profiles.schema';
@@ -349,5 +362,68 @@ describe('contracts API', () => {
     expect(stale.contractSnapshot.signature).toBeNull();
     expect((await call(null, 'POST', `/api/v1/public/invoices/${stale.publicToken}/decision`, { decision: 'approve', name: 'Maria', acceptContract: false })).code)
       .toBe('CONTRACT_NOT_ACCEPTED');
+  });
+
+  it('asks a party for a code by email when set, and only while email is on', async () => {
+    const withCode = { ...client, emailCode: true };
+    const id = await newContract(alice);
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [{ ...withCode, email: '' }] }))).status).toBe(400);
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [withCode] }))).data.emailCodeAvailable).toBe(false);
+    expect((await call(alice, 'POST', `/api/v1/contracts/${id}/send`)).code).toBe('EMAIL_UNAVAILABLE');
+
+    (features as { email: boolean }).email = true;
+    try {
+      const sent = (await call(alice, 'POST', `/api/v1/contracts/${id}/send`)).data;
+      const token = signerToken(sent);
+      const pub = (await call(null, 'GET', `/api/v1/public/contracts/${token}`)).data;
+      expect(pub.me.email).toBe('ma•••@example.test');
+      const hash = pub.snapshot.hash;
+      const sign = (code?: string) =>
+        app.inject({ method: 'POST', url: `/api/v1/public/contracts/${token}/sign`, remoteAddress: '10.0.2.1', payload: { name: 'Maria Cliente', taxId: CPF, accept: true, hash, code } })
+          .then((r) => r.json());
+      const ask = () => app.inject({ method: 'POST', url: `/api/v1/public/contracts/${token}/code`, remoteAddress: '10.0.2.2', payload: { hash } }).then((r) => r.json());
+
+      expect((await sign()).error.code).toBe('EMAIL_CODE_REQUIRED');
+      expect((await sign('123456')).error.code).toBe('EMAIL_CODE_EXPIRED');
+      expect((await ask()).data).toMatchObject({ email: 'ma•••@example.test' });
+      expect((await ask()).error.code).toBe('EMAIL_CODE_TOO_SOON');
+      const mail = sentEmails.at(-1)!;
+      expect(mail.to).toBe('maria@example.test');
+      const code = /contrato: (\d{6})/.exec(mail.html)![1]!;
+      const wrong = code === '000000' ? '111111' : '000000';
+
+      // Wrong guesses count even though signing rolls back; the fifth burns the code.
+      for (let i = 0; i < 4; i++) expect((await sign(wrong)).error.code).toBe('EMAIL_CODE_INVALID');
+      const done = await sign(code);
+      expect(done.data.status).toBe('signed');
+      const seal = (await call(null, 'GET', `/api/v1/public/seals/${done.data.seal.code}`)).data;
+      expect(seal.record.signers[0].emailVerified).toBe('ma•••@example.test');
+      expect(seal.valid).toBe(true);
+      expect(seal.timestamp).toBeNull();
+    } finally {
+      (features as { email: boolean }).email = false;
+    }
+  });
+
+  it('keeps a seal when the TSA fails and stops retrying after five tries', async () => {
+    const sent = await sentContract(alice);
+    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${signerToken(sent)}`)).data;
+    const done = (await call(null, 'POST', `/api/v1/public/contracts/${signerToken(sent)}/sign`, { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash })).data;
+    const code = done.seal.code as string;
+    const tries = async () => (await sql`SELECT timestamp_tries FROM contract_seals WHERE code = ${code}`)[0]!.timestamp_tries as number;
+    expect(await stampSeal(code)).toBeNull();
+    expect(await tries()).toBe(0);
+
+    (env as { CONTRACT_TSA_URL: string }).CONTRACT_TSA_URL = 'http://tsa.invalid/tsr';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      for (let i = 0; i < 6; i++) expect(await stampSeal(code)).toBeNull();
+      expect(await tries()).toBe(5);
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+    } finally {
+      fetchSpy.mockRestore();
+      (env as { CONTRACT_TSA_URL: string }).CONTRACT_TSA_URL = '';
+    }
+    expect((await call(null, 'GET', `/api/v1/public/seals/${code}`)).data).toMatchObject({ valid: true, timestamp: null });
   });
 });
