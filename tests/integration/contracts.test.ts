@@ -39,6 +39,7 @@ interface Account {
   userId: string;
   profileId: string;
   token: string;
+  username: string;
 }
 
 async function createAccount(label: string): Promise<Account> {
@@ -46,7 +47,7 @@ async function createAccount(label: string): Promise<Account> {
   const { user } = await createUser(`${PREFIX}${label}@example.test`, username, 'Password123!');
   const [profile] = await db.select().from(profiles).where(eq(profiles.userId, user.id)).limit(1);
   const token = app.jwt.sign({ userId: user.id, email: user.email, role: user.role }, { expiresIn: env.JWT_ACCESS_EXPIRES_IN });
-  return { userId: user.id, profileId: profile!.id, token };
+  return { userId: user.id, profileId: profile!.id, token, username: profile!.username };
 }
 
 async function call(account: Account | null, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
@@ -86,6 +87,9 @@ async function newContract(account: Account, text = 'Cláusula 1') {
   expect(doc.status).toBe(201);
   return doc.data.id as string;
 }
+
+/** The client's own signing link (the only signer when the text has no platform areas). */
+const signerToken = (sent: { signers: { token: string }[] }) => sent.signers[0]!.token;
 
 async function sentContract(account: Account, patch: Record<string, unknown> = {}) {
   const id = await newContract(account);
@@ -185,7 +189,7 @@ describe('contracts API', () => {
 
   it('signs with name, CPF, IP, browser and hash; records the first outside view', async () => {
     const sent = await sentContract(alice);
-    const token = sent.publicToken;
+    const token = signerToken(sent);
     await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${token}/seen`, headers: { authorization: `Bearer ${alice.token}` } });
     const pub = (await call(null, 'GET', `/api/v1/public/contracts/${token}`)).data;
     expect((await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data.viewedAt).toBeNull();
@@ -217,29 +221,85 @@ describe('contracts API', () => {
     expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, withClient({ idType: 'cnpj', taxId: CPF }))).status).toBe(400);
 
     const sent = await sentContract(alice, { parties: [{ ...client, idType: 'passport', taxId: 'AB 123456' }] });
-    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).data;
+    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${signerToken(sent)}`)).data;
     const base = { name: 'Maria Cliente', accept: true, hash: pub.snapshot.hash };
     // Own address: signing is rate limited per IP, and the other tests sign from the default one.
     const sign = async (taxId: string) =>
-      (await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${sent.publicToken}/sign`, payload: { ...base, taxId }, remoteAddress: '10.0.0.7' })).json();
+      (await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${signerToken(sent)}/sign`, payload: { ...base, taxId }, remoteAddress: '10.0.0.7' })).json();
     expect((await sign('AB 999999')).error.code).toBe('TAX_ID_MISMATCH');
     expect((await sign('ab-123456')).data.signature).toMatchObject({ taxId: 'AB123456', idType: 'passport' });
+  });
+
+  it('signs party by party; an account-bound party signs only logged in as that account', async () => {
+    const id = await newContract(alice);
+    const saved = await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({
+      parties: [{ role: 'contractor', name: 'Alice', taxId: '', email: '', address: '', username: `@${alice.username}` }, client],
+    }));
+    const [contractor, client_] = saved.data.fields.parties;
+    expect(contractor.id).toBeTruthy();
+    expect(contractor.username).toBe(alice.username);
+    await call(alice, 'PATCH', `/api/v1/documents/${id}`, {
+      content: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Cláusula' }] },
+        { type: 'signatureArea', attrs: { mode: 'platform', party: contractor.id } },
+        { type: 'signatureArea', attrs: { mode: 'platform', party: 1 } },
+        { type: 'signatureArea', attrs: { mode: 'external', party: null } },
+      ] },
+    });
+    const sent = (await call(alice, 'POST', `/api/v1/contracts/${id}/send`)).data;
+    expect(sent.snapshot.signers).toEqual([contractor.id, client_.id]);
+    expect(sent.progress).toEqual({ signed: 0, total: 2 });
+    const tokenOf = (partyId: string) => sent.signers.find((s: { partyId: string }) => s.partyId === partyId).token as string;
+    expect(sent.signers.find((s: { partyId: string }) => s.partyId === contractor.id).username).toBe(alice.username);
+
+    // View-only link: reads, cannot sign.
+    const view = (await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).data;
+    expect(view.me).toBeNull();
+    const hash = view.snapshot.hash;
+    const sign = (account: Account | null, token: string, taxId: string, ip: string) =>
+      app.inject({
+        method: 'POST', url: `/api/v1/public/contracts/${token}/sign`, remoteAddress: ip,
+        headers: account ? { authorization: `Bearer ${account.token}` } : {},
+        payload: { name: 'Quem Assina', taxId, accept: true, hash },
+      }).then((r) => r.json());
+    expect((await sign(null, sent.publicToken, CPF, '10.0.1.1')).error.code).toBe('NOT_A_SIGNER');
+
+    expect((await call(alice, 'GET', '/api/v1/contracts/to-sign')).data.map((c: { partyId: string }) => c.partyId)).toContain(contractor.id);
+    const afterClient = await sign(null, tokenOf(client_.id), CPF, '10.0.1.2');
+    expect(afterClient.data.status).toBe('sent');
+    expect(afterClient.data.signatures).toEqual([
+      { partyId: contractor.id, signature: null },
+      { partyId: client_.id, signature: expect.objectContaining({ name: 'Quem Assina', partyId: client_.id }) },
+    ]);
+
+    expect((await sign(null, tokenOf(contractor.id), '123', '10.0.1.3')).error.code).toBe('SIGNER_LOGIN_REQUIRED');
+    expect((await sign(carol, tokenOf(contractor.id), '123', '10.0.1.3')).error.code).toBe('SIGNER_LOGIN_REQUIRED');
+    const done = await sign(alice, tokenOf(contractor.id), '123', '10.0.1.3');
+    expect(done.data.status).toBe('signed');
+    expect((await call(alice, 'GET', `/api/v1/contracts/${id}`)).data.progress).toEqual({ signed: 2, total: 2 });
+    expect((await call(alice, 'GET', '/api/v1/contracts/to-sign')).data.map((c: { partyId: string }) => c.partyId)).not.toContain(contractor.id);
+  });
+
+  it('rejects an unknown account for a party on send', async () => {
+    const sent = await call(alice, 'PUT', `/api/v1/contracts/${await newContract(alice)}`, fields({ parties: [{ ...client, username: `${PREFIX}nobody` }] }));
+    expect((await call(alice, 'POST', `/api/v1/contracts/${sent.data.documentId}/send`)).code).toBe('SIGNER_NOT_FOUND');
   });
 
   it('blocks expired links, declines with a reason and revokes', async () => {
     const expired = await sentContract(alice, { signBy: '2000-01-01' });
     expect(expired.expired).toBe(true);
-    expect((await call(null, 'POST', `/api/v1/public/contracts/${expired.publicToken}/sign`, {
+    expect((await call(null, 'POST', `/api/v1/public/contracts/${signerToken(expired)}/sign`, {
       name: 'Maria Cliente', taxId: CPF, accept: true, hash: expired.snapshot.hash,
     })).code).toBe('EXPIRED');
 
     const sent = await sentContract(alice);
-    const declined = await call(null, 'POST', `/api/v1/public/contracts/${sent.publicToken}/decline`, { hash: sent.snapshot.hash, reason: 'Prazo curto' });
+    const declined = await call(null, 'POST', `/api/v1/public/contracts/${signerToken(sent)}/decline`, { hash: sent.snapshot.hash, reason: 'Prazo curto' });
     expect(declined.data.status).toBe('declined');
 
     const revoked = await call(alice, 'POST', `/api/v1/contracts/${sent.documentId}/link`, { action: 'revoke' });
     expect(revoked.data.publicToken).toBeNull();
     expect((await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).status).toBe(404);
+    expect((await call(null, 'GET', `/api/v1/public/contracts/${signerToken(sent)}`)).status).toBe(404);
   });
 
   it('attaches a PDF signed outside, privately, and marks the contract signed', async () => {
@@ -262,8 +322,8 @@ describe('contracts API', () => {
 
   it('lets a quote skip "Li e aceito" only when its contract copy is the signed one', async () => {
     const sent = await sentContract(alice);
-    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).data;
-    await call(null, 'POST', `/api/v1/public/contracts/${sent.publicToken}/sign`, { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash });
+    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${signerToken(sent)}`)).data;
+    await call(null, 'POST', `/api/v1/public/contracts/${signerToken(sent)}/sign`, { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash });
 
     const quote = await quoteWithContract(sent.documentId);
     expect(quote.contractSnapshot.signature).toMatchObject({ name: 'Maria Cliente', via: 'link', version: 1 });

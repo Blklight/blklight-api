@@ -1,5 +1,6 @@
-import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { documents } from '../documents/documents.schema';
+import { profiles } from '../profiles/profiles.schema';
 
 /**
  * Sending state of a contract-type document, one row per document. Access
@@ -50,3 +51,27 @@ export const contractFiles = pgTable(
   },
   (t) => [index('contract_files_contract_idx').on(t.contractId)]
 );
+
+/**
+ * Who signs a contract on the platform: one row per party with a platform
+ * signature area (or the client, when the text has none). Each gets its own
+ * link; a party tied to a Blklight account must be signed by that account,
+ * logged in. Signatures themselves live in the contract's `data`.
+ */
+export const contractSigners = pgTable(
+  'contract_signers',
+  {
+    id: text('id').primaryKey(),
+    contractId: text('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    /** The party's stable id in the contract fields. */
+    partyId: text('party_id').notNull(),
+    profileId: text('profile_id').references(() => profiles.id, { onDelete: 'set null' }),
+    token: text('token').unique(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [unique('contract_signers_party_uq').on(t.contractId, t.partyId), index('contract_signers_profile_idx').on(t.profileId)]
+);
+
+export type ContractSignerRow = typeof contractSigners.$inferSelect;
