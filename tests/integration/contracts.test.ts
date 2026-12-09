@@ -162,6 +162,16 @@ afterAll(async () => {
 });
 
 describe('contracts API', () => {
+  it('stays out of the publisher: never published, left out of the list on request', async () => {
+    const id = await newContract(alice);
+    const pub = await call(alice, 'PATCH', `/api/v1/documents/${id}/publish`);
+    expect(pub.status).toBe(400);
+    const all = await call(alice, 'GET', '/api/v1/documents/me?limit=100');
+    expect(all.data.some((d: { id: string }) => d.id === id)).toBe(true);
+    const publisher = await call(alice, 'GET', '/api/v1/documents/me?limit=100&excludeType=contract');
+    expect(publisher.data.some((d: { typeName: string }) => d.typeName === 'contract')).toBe(false);
+  });
+
   it('needs a session and hides other authors (404)', async () => {
     const id = await newContract(alice);
     expect((await call(null, 'GET', '/api/v1/contracts')).status).toBe(401);

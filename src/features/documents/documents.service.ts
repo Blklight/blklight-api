@@ -408,6 +408,16 @@ export async function publishDocument(
 
   const existingDoc = doc[0]!;
 
+  // A contract is sent and signed from its own panel, never published.
+  const [type] = await db
+    .select({ name: documentTypes.name })
+    .from(documentTypes)
+    .where(eq(documentTypes.id, existingDoc.typeId))
+    .limit(1);
+  if (type?.name === 'contract') {
+    throw new ValidationError('Contracts are not published');
+  }
+
   if (existingDoc.status === 'published') {
     throw new ValidationError('Document is already published');
   }
@@ -488,7 +498,8 @@ export async function softDeleteDocument(
 export async function getMyDocuments(
   authorId: string,
   limit: number = 20,
-  offset: number = 0
+  offset: number = 0,
+  excludeType?: string
 ): Promise<DocumentSummary[]> {
   const results = await db
     .select({
@@ -511,7 +522,11 @@ export async function getMyDocuments(
     .from(documents)
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
     .leftJoin(organizations, eq(documents.organizationId, organizations.id))
-    .where(and(eq(documents.authorId, authorId), isNull(documents.deletedAt)))
+    .where(and(
+      eq(documents.authorId, authorId),
+      isNull(documents.deletedAt),
+      excludeType ? ne(documentTypes.name, excludeType) : undefined,
+    ))
     .orderBy(desc(documents.updatedAt))
     .limit(limit)
     .offset(offset);
