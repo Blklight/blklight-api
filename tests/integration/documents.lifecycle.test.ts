@@ -63,6 +63,7 @@ import {
   passwordResets,
   emailQueue,
 } from '../../src/features/email/email.schema';
+import { platformApps, userApps } from '../../src/features/platform-apps/platform-apps.schema';
 import type { FastifyInstance } from 'fastify';
 
 const sql = postgres(SQL_URL, { max: 1 });
@@ -283,6 +284,7 @@ afterAll(async () => {
     const profileIds = ownedProfiles.map((row) => row.id);
 
     if (profileIds.length > 0) {
+      await db.delete(userApps).where(inArray(userApps.profileId, profileIds));
       const ownedDocuments = await db
         .select({ id: documents.id })
         .from(documents)
@@ -557,6 +559,8 @@ describe('document lifecycle (integration)', () => {
 
   it('keeps contracts and notes out of the public feed', async () => {
     const account = await createAccount('feedtypes');
+    const [contractsApp] = await db.select().from(platformApps).where(eq(platformApps.slug, 'contracts')).limit(1);
+    await db.insert(userApps).values({ id: createId(), profileId: account.profileId, appId: contractsApp!.id });
     const title = `${PREFIX}Contract only`;
     const res = await api(account, 'POST', '/api/v1/documents', {
       title,

@@ -126,6 +126,9 @@ beforeAll(async () => {
   carol = await createAccount('carol');
   dave = await createAccount('dave');
   for (const a of [alice, bob, carol]) await activateInvoices(a);
+  // Quotes may attach a contract, which Alice writes in the contracts app.
+  const [contractsApp] = await db.select().from(platformApps).where(eq(platformApps.slug, 'contracts')).limit(1);
+  await db.insert(userApps).values({ id: createId(), profileId: alice.profileId, appId: contractsApp!.id });
   // Alice owns the organization; Bob is an accepted member; Carol is outside.
   const org = await createOrganization(alice.profileId, { name: `${PREFIX}org`, orgname: `i${RUN_ID}`.slice(0, 30), isPrivate: true });
   orgId = org.id;

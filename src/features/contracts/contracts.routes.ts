@@ -4,6 +4,7 @@ import { resolveProfileIdFromUserId } from '../../utils/profile';
 import * as service from './contracts.service';
 import { sealPublicKeys } from './contracts.seal';
 import { AppError, ValidationError } from '../../utils/errors';
+import { requireAppActive } from '../platform-apps/platform-apps.service';
 import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema, codeRequestSchema } from './contracts.zod';
 
 const TAGS = ['contracts'];
@@ -30,7 +31,8 @@ async function viewer(request: FastifyRequest): Promise<string | null> {
 /**
  * Contracts: the sending state of contract-type documents. /contracts needs a
  * session and the document's author; /public/contracts/:token is the client's
- * link and needs only the token. Not gated by any platform app.
+ * link and needs only the token. Authoring is the "contracts" platform app;
+ * signing (the public link and /contracts/to-sign) never needs it.
  */
 export default async function contractRoutes(app: FastifyInstance) {
   // ── Public link (no session) ──
@@ -80,18 +82,27 @@ export default async function contractRoutes(app: FastifyInstance) {
     schema: { summary: 'The platform\'s seal public keys (Ed25519, SPKI DER base64)', tags: TAGS },
   }, async (_request, reply) => ok(reply, sealPublicKeys(), 'Seal keys retrieved'));
 
+  await app.register(async function signerContracts(app: FastifyInstance) {
+    app.addHook('preHandler', async (request, reply) => {
+      await app.authenticate(request, reply);
+    });
+
+    app.get('/contracts/to-sign', {
+      schema: { summary: 'Contracts waiting for the caller\'s signature', tags: TAGS, security: AUTH },
+    }, async (request, reply) => ok(reply, await service.contractsToSign(await me(request)), 'Contracts retrieved'));
+  });
+
   await app.register(async function protectedContracts(app: FastifyInstance) {
     app.addHook('preHandler', async (request, reply) => {
       await app.authenticate(request, reply);
+      // authenticate answers 401 without throwing; stop there.
+      if (reply.sent) return;
+      await requireAppActive(await me(request), 'contracts');
     });
 
     app.get('/contracts', {
       schema: { summary: 'List the caller\'s contract documents with their sending state', tags: TAGS, security: AUTH },
     }, async (request, reply) => ok(reply, await service.listContracts(await me(request)), 'Contracts retrieved'));
-
-    app.get('/contracts/to-sign', {
-      schema: { summary: 'Contracts waiting for the caller\'s signature', tags: TAGS, security: AUTH },
-    }, async (request, reply) => ok(reply, await service.contractsToSign(await me(request)), 'Contracts retrieved'));
 
     app.get('/contracts/:documentId', {
       schema: { summary: 'Get the sending state of a contract document', tags: TAGS, security: AUTH },

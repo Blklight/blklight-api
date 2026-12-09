@@ -18,6 +18,7 @@ import {
 } from '../organizations/organizations.service';
 import { organizations } from '../organizations/organizations.schema';
 import type { CreateDocumentInput, UpdateDocumentInput } from './documents.zod';
+import { requireAppActive } from '../platform-apps/platform-apps.service';
 
 export interface DocumentWithStyle {
   id: string;
@@ -204,6 +205,7 @@ export async function createDocument(
   }
 
   const type = typeResult[0]!;
+  if (type.name === 'contract') await requireAppActive(authorId, 'contracts');
   const baseSlug = data.slug ?? generateSlug(data.title);
   const slug = await resolveUniqueSlug(baseSlug, (candidate) => isDocumentSlugTaken(authorId, candidate));
   const now = new Date();
@@ -310,6 +312,7 @@ export async function updateDocument(
     if (typeResult.length === 0) {
       throw new ValidationError('Invalid document type');
     }
+    if (data.type === 'contract') await requireAppActive(authorId, 'contracts');
     updates.typeId = typeResult[0]!.id;
   }
 
