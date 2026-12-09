@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
@@ -6,9 +6,10 @@ import { documents, documentStyles, documentTypes } from '../documents/documents
 import { profiles } from '../profiles/profiles.schema';
 import { organizations } from '../organizations/organizations.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
-import { contractFiles, contracts, contractSigners, type ContractRow, type ContractSignerRow } from './contracts.schema';
+import { contractFiles, contractSeals, contracts, contractSigners, type ContractRow, type ContractSignerRow } from './contracts.schema';
+import { maskDocument, newSealCode, sealRecord, verifySeal } from './contracts.seal';
 import { contractHash, emptyData, isExpired } from './contracts.rules';
-import { guessIdType, normalizeTaxId, partyIdType } from './contracts.tax-id';
+import { formatDocument, guessIdType, normalizeTaxId, partyIdType } from './contracts.tax-id';
 import type {
   Contract,
   ContractData,
@@ -20,7 +21,9 @@ import type {
   ContractToSign,
   Party,
   PublicContract,
+  PublicSeal,
   PublicSignature,
+  SealRecord,
 } from './contracts.types';
 import type { ContractFieldsBody, DeclineBody, SignBody } from './contracts.zod';
 
@@ -281,6 +284,38 @@ async function syncSigners(tx: DbTransaction, documentId: string, partyIds: stri
   for (const r of revoked) await tx.update(contractSigners).set({ token: randomToken() }).where(eq(contractSigners.id, r.id));
 }
 
+/**
+ * Seals the current version: a record of who signed it (documents masked) or of
+ * the attached PDF, signed with the platform key. No key configured: nothing.
+ */
+async function sealVersion(tx: DbTransaction, contractId: string, data: ContractData, external: SealRecord['external'] = null) {
+  const snapshot = data.snapshot!;
+  const signed = signedBy(data);
+  const code = newSealCode();
+  const record: SealRecord = {
+    v: 1,
+    code,
+    kind: external ? 'external' : 'platform',
+    contract: { title: snapshot.title, version: snapshot.version, hash: snapshot.hash, sentAt: snapshot.sentAt },
+    author: snapshot.author.displayName ?? `@${snapshot.author.username}`,
+    organization: snapshot.organization?.name ?? null,
+    signers: (snapshot.signers ?? []).flatMap((partyId) => {
+      const s = signed.get(partyId);
+      if (!s) return [];
+      const party = snapshot.fields.parties.find((p) => p.id === partyId);
+      const idType = s.idType ?? guessIdType(s.taxId);
+      return [{ role: party?.role ?? 'client', party: party?.name ?? '', name: s.name, document: maskDocument(formatDocument(s.taxId, idType)), idType, at: s.at }];
+    }),
+    external,
+    sealedAt: new Date().toISOString(),
+  };
+  const sealed = sealRecord(record);
+  if (!sealed) return;
+  await tx.insert(contractSeals).values({ code, contractId, version: snapshot.version, record, signature: sealed.signature, keyId: sealed.keyId });
+  data.seals = [...(data.seals ?? []), { code, version: snapshot.version, kind: record.kind, at: record.sealedAt }];
+  log(data, 'sealed', code);
+}
+
 export function setPublicLink(profileId: string, documentId: string, action: 'revoke' | 'regenerate') {
   return mutate(profileId, documentId, async (state, _doc, tx) => {
     if (!state.data.snapshot) throw contractError('INVALID_TRANSITION');
@@ -321,6 +356,8 @@ export function attachExternalPdf(profileId: string, documentId: string, file: {
     state.status = 'signed';
     state.data.external.push({ version: snapshot.version, hash: snapshot.hash, fileId, fileName, digitallySigned, at: new Date().toISOString() });
     log(state.data, 'external_signed', fileName);
+    const sha256 = createHash('sha256').update(file.data).digest('hex');
+    await sealVersion(tx, row!.id, state.data, { fileName, sha256, digitallySigned });
   });
 }
 
@@ -383,6 +420,7 @@ function toPublic(state: State, signer: Signer | null): PublicContract {
     }),
     me: signer && { partyId: signer.partyId, username: signer.username },
     external: external && { at: external.at, hash: external.hash, version: external.version },
+    seal: [...(state.data.seals ?? [])].reverse().find((s) => s.version === snapshot.version) ?? null,
   };
 }
 
@@ -454,7 +492,7 @@ function assertSignable(state: State, signer: Signer | null, viewerProfileId: st
 }
 
 export function signContract(token: string, input: SignBody, viewerProfileId: string | null, ip: string, userAgent: string) {
-  return withToken(token, (state, signer) => {
+  return withToken(token, async (state, signer, row, tx) => {
     const snapshot = assertSignable(state, signer, viewerProfileId, input.hash);
     const partyId = signer!.partyId;
     if (signedBy(state.data).has(partyId)) throw contractError('INVALID_TRANSITION');
@@ -474,8 +512,11 @@ export function signContract(token: string, input: SignBody, viewerProfileId: st
       userAgent: userAgent.slice(0, 500),
     });
     const signed = signedBy(state.data);
-    if ((snapshot.signers ?? []).every((id) => signed.has(id))) state.status = 'signed';
     log(state.data, 'signed', input.name);
+    if ((snapshot.signers ?? []).every((id) => signed.has(id))) {
+      state.status = 'signed';
+      await sealVersion(tx, row.id, state.data);
+    }
     return toPublic(state, signer);
   });
 }
@@ -507,4 +548,12 @@ export async function contractsToSign(profileId: string): Promise<ContractToSign
     const party = snapshot.fields.parties.find((p) => p.id === partyId);
     return [{ token, title: snapshot.title, partyId, role: party?.role ?? 'client', sentAt: snapshot.sentAt, author: snapshot.author }];
   });
+}
+
+/** A seal by its code, checked against the platform's keys. */
+export async function getSeal(code: string): Promise<PublicSeal> {
+  const [seal] = await db.select().from(contractSeals).where(eq(contractSeals.code, code.trim().toUpperCase())).limit(1);
+  if (!seal) throw new NotFoundError('Seal not found');
+  const record = seal.record as SealRecord;
+  return { record, keyId: seal.keyId, signature: seal.signature, valid: verifySeal(record, seal.keyId, seal.signature) };
 }

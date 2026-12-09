@@ -78,6 +78,7 @@ export const CONTRACT_EVENT_TYPES = [
   'external_signed',
   'link_revoked',
   'link_regenerated',
+  'sealed',
 ] as const;
 export type ContractEventType = (typeof CONTRACT_EVENT_TYPES)[number];
 
@@ -85,6 +86,28 @@ export interface ContractEvent {
   type: ContractEventType;
   at: string;
   detail?: string;
+}
+
+/** What a seal signs: how one version was signed, readable by anyone with the code. */
+export interface SealRecord {
+  v: 1;
+  code: string;
+  /** "platform": every signer signed here; "external": the owner attached a PDF signed outside. */
+  kind: 'platform' | 'external';
+  contract: { title: string; version: number; hash: string; sentAt: string };
+  author: string;
+  organization: string | null;
+  signers: { role: PartyRole; party: string; name: string; document: string; idType: IdType; at: string }[];
+  /** SHA-256 of the attached PDF's bytes, so the file itself can be checked. */
+  external: { fileName: string; sha256: string; digitallySigned: boolean } | null;
+  sealedAt: string;
+}
+
+export interface ContractSeal {
+  code: string;
+  version: number;
+  kind: SealRecord['kind'];
+  at: string;
 }
 
 export interface ContractData {
@@ -95,6 +118,8 @@ export interface ContractData {
   declineReason: string | null;
   viewedAt: string | null;
   events: ContractEvent[];
+  /** Seals of signed versions, newest last; absent on contracts from before seals. */
+  seals?: ContractSeal[];
 }
 
 export const CONTRACT_STATUSES = ['draft', 'sent', 'signed', 'declined'] as const;
@@ -141,6 +166,16 @@ export interface PublicContract {
   /** The party this link signs for; null on the contract's view-only link. */
   me: { partyId: string; username: string | null } | null;
   external: Pick<ExternalSignature, 'at' | 'hash' | 'version'> | null;
+  /** This version's seal, once every signer signed (or a signed PDF was attached). */
+  seal: ContractSeal | null;
+}
+
+/** A seal as /verificar shows it: the record, its signature, and whether it checks out. */
+export interface PublicSeal {
+  record: SealRecord;
+  keyId: string;
+  signature: string;
+  valid: boolean;
 }
 
 /** A contract waiting for the caller's signature (the "Para assinar" tab). */
