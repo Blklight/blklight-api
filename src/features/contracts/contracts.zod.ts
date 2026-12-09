@@ -45,6 +45,10 @@ export const contractFieldsSchema = z
     endsAt: isoDate.nullable(),
     signBy: isoDate.nullable(),
   })
+  .refine((f) => {
+    const ids = f.parties.flatMap((p) => (p.id ? [p.id] : []));
+    return new Set(ids).size === ids.length;
+  }, { path: ['parties'], message: 'Party ids must be unique' })
   .refine((f) => !f.startsAt || !f.endsAt || f.startsAt <= f.endsAt, {
     path: ['endsAt'],
     message: 'End date must not be before the start date',

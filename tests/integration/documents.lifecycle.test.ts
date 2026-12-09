@@ -566,8 +566,9 @@ describe('document lifecycle (integration)', () => {
     });
     const id = (res.json() as { data: { id: string } }).data.id;
     createdDocumentIds.push(id);
+    // Contracts are never published; the feed would leave them out anyway.
     const published = await api(account, 'PATCH', `/api/v1/documents/${id}/publish`);
-    expect(published.statusCode).toBe(200);
+    expect(published.statusCode).toBe(400);
 
     const feed = await api(null, 'GET', `/api/v1/documents?q=${encodeURIComponent(title)}`);
     const body = feed.json() as { data: { items: { id: string }[]; total: number } };

@@ -162,6 +162,16 @@ afterAll(async () => {
 });
 
 describe('contracts API', () => {
+  it('stays out of the publisher: never published, left out of the list on request', async () => {
+    const id = await newContract(alice);
+    const pub = await call(alice, 'PATCH', `/api/v1/documents/${id}/publish`);
+    expect(pub.status).toBe(400);
+    const all = await call(alice, 'GET', '/api/v1/documents/me?limit=100');
+    expect(all.data.some((d: { id: string }) => d.id === id)).toBe(true);
+    const publisher = await call(alice, 'GET', '/api/v1/documents/me?limit=100&excludeType=contract');
+    expect(publisher.data.some((d: { typeName: string }) => d.typeName === 'contract')).toBe(false);
+  });
+
   it('needs a session and hides other authors (404)', async () => {
     const id = await newContract(alice);
     expect((await call(null, 'GET', '/api/v1/contracts')).status).toBe(401);
@@ -251,6 +261,14 @@ describe('contracts API', () => {
     }));
     const [contractor, client_] = saved.data.fields.parties;
     expect(contractor.id).toBeTruthy();
+    // Ids made by the client are kept; a repeated id is refused.
+    const ownId = '0b4c2a1e-1111-4222-8333-944455556666';
+    const kept = await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [{ ...client, id: ownId }] }));
+    expect(kept.data.fields.parties[0].id).toBe(ownId);
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({ parties: [{ ...client, id: ownId }, { ...client, id: ownId }] }))).status).toBe(400);
+    await call(alice, 'PUT', `/api/v1/contracts/${id}`, fields({
+      parties: [{ role: 'contractor', name: 'Alice', taxId: '', email: '', address: '', username: `@${alice.username}`, id: contractor.id }, { ...client, id: client_.id }],
+    }));
     expect(contractor.username).toBe(alice.username);
     await call(alice, 'PATCH', `/api/v1/documents/${id}`, {
       content: { type: 'doc', content: [
@@ -354,6 +372,10 @@ describe('contracts API', () => {
 
     const quote = await quoteWithContract(sent.documentId);
     expect(quote.contractSnapshot.signature).toMatchObject({ name: 'Maria Cliente', via: 'link', version: 1 });
+    // The quote's copy carries the look and fields, so it reads like the contract link.
+    expect(quote.contractSnapshot.author.username).toBe(alice.username);
+    expect(quote.contractSnapshot.fields.parties.map((p: { role: string }) => p.role)).toEqual(['contractor', 'client']);
+    expect(quote.contractSnapshot.fields.parties[1].id).toBeTruthy();
     const approved = await call(null, 'POST', `/api/v1/public/invoices/${quote.publicToken}/decision`, { decision: 'approve', name: 'Maria', acceptContract: false });
     expect(approved.data.status).toBe('approved');
 

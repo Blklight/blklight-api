@@ -6,7 +6,7 @@ import { organizationMembers } from '../organizations/organizations.schema';
 import { documents, documentTypes } from '../documents/documents.schema';
 import { AppError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { invoiceBrands, invoiceClients, invoices, type InvoiceRow } from './invoices.schema';
-import { currentSignature } from '../contracts/contracts.service';
+import { contractFieldsOf, currentSignature, frozenLook } from '../contracts/contracts.service';
 import {
   addDays,
   canConvert,
@@ -350,7 +350,7 @@ async function assertClientOfOwner(tx: Db, owner: Owner, clientId: string | null
 /** Contract-type, not deleted, same owner as the invoice; null when any of that fails. */
 async function loadContract(tx: Db, owner: Owner, documentId: string) {
   const [doc] = await tx
-    .select({ id: documents.id, title: documents.title, content: documents.content })
+    .select({ id: documents.id, title: documents.title, content: documents.content, organizationId: documents.organizationId })
     .from(documents)
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
     .where(
@@ -414,6 +414,8 @@ export function sendInvoice(profileId: string, id: string) {
           documentId: contract.id,
           title: contract.title,
           content: contract.content,
+          ...(await frozenLook(tx, contract)),
+          fields: await contractFieldsOf(tx, contract.id),
           signature: await currentSignature(tx, contract.id, contract.title, contract.content),
         }
       : null;

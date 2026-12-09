@@ -224,17 +224,7 @@ export function sendContract(profileId: string, documentId: string) {
     const signerIds = signingParties(doc.content, fields.parties);
     if (!features.email && fields.parties.some((p) => p.emailCode && p.id && signerIds.includes(p.id))) throw contractError('EMAIL_UNAVAILABLE', 503);
     await syncSigners(tx, documentId, signerIds, fields.parties);
-    const [style] = await tx.select().from(documentStyles).where(eq(documentStyles.documentId, doc.id)).limit(1);
-    const { id: _id, documentId: _doc, updatedAt: _at, ...frozenStyle } = style ?? ({} as Record<string, unknown>);
-    const [author] = await tx
-      .select({ username: profiles.username, displayName: profiles.displayName })
-      .from(profiles)
-      .innerJoin(documents, eq(documents.authorId, profiles.id))
-      .where(eq(documents.id, doc.id))
-      .limit(1);
-    const [org] = doc.organizationId
-      ? await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, doc.organizationId)).limit(1)
-      : [];
+    const { style, author, organization } = await frozenLook(tx, doc);
     state.version += 1;
     state.status = 'sent';
     state.publicToken ??= randomToken();
@@ -243,9 +233,9 @@ export function sendContract(profileId: string, documentId: string) {
       version: state.version,
       title: doc.title,
       content: doc.content,
-      style: style ? frozenStyle : null,
-      author: author!,
-      organization: org ?? null,
+      style,
+      author,
+      organization,
       fields,
       hash: contractHash(doc.title, doc.content, fields),
       sentAt: new Date().toISOString(),
@@ -253,6 +243,28 @@ export function sendContract(profileId: string, documentId: string) {
     };
     log(state.data, 'sent', `v${state.version}`);
   });
+}
+
+/** What a frozen copy keeps besides the text: the paper style (no ids), author and organization. */
+export async function frozenLook(tx: Db, doc: { id: string; organizationId: string | null }) {
+  const [style] = await tx.select().from(documentStyles).where(eq(documentStyles.documentId, doc.id)).limit(1);
+  const { id: _id, documentId: _doc, updatedAt: _at, ...frozenStyle } = style ?? ({} as Record<string, unknown>);
+  const [author] = await tx
+    .select({ username: profiles.username, displayName: profiles.displayName })
+    .from(profiles)
+    .innerJoin(documents, eq(documents.authorId, profiles.id))
+    .where(eq(documents.id, doc.id))
+    .limit(1);
+  const [org] = doc.organizationId
+    ? await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, doc.organizationId)).limit(1)
+    : [];
+  return { style: style ? frozenStyle : null, author: author!, organization: org ?? null };
+}
+
+/** A contract document's current fields (parties, value, dates), with party ids. */
+export async function contractFieldsOf(tx: Db, documentId: string): Promise<ContractFields> {
+  const [row] = await tx.select().from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
+  return withPartyIds(dataOf(row ?? null).fields);
 }
 
 /**
