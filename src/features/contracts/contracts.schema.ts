@@ -75,3 +75,24 @@ export const contractSigners = pgTable(
 );
 
 export type ContractSignerRow = typeof contractSigners.$inferSelect;
+
+/**
+ * Seals: a signed record of how a contract version was signed, verifiable by
+ * anyone with its code against the platform's public key. Never changes.
+ */
+export const contractSeals = pgTable(
+  'contract_seals',
+  {
+    code: text('code').primaryKey(),
+    contractId: text('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    record: jsonb('record').notNull(),
+    /** Ed25519 over the canonical JSON of `record`, base64url. */
+    signature: text('signature').notNull(),
+    keyId: text('key_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('contract_seals_contract_idx').on(t.contractId)]
+);

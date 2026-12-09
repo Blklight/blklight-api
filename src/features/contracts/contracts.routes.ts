@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import * as service from './contracts.service';
+import { sealPublicKeys } from './contracts.seal';
 import { AppError, ValidationError } from '../../utils/errors';
 import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema } from './contracts.zod';
 
@@ -62,6 +63,16 @@ export default async function contractRoutes(app: FastifyInstance) {
     schema: { summary: 'Decline the contract through the public link', tags: TAGS, body: toJsonSchema(declineSchema) },
   }, async (request: FastifyRequest<TokenParams>, reply) =>
     ok(reply, await service.declineContract(request.params.token, declineSchema.parse(request.body), await viewer(request)), 'Contract declined'));
+
+  app.get('/public/seals/:code', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+    schema: { summary: 'Verify a contract seal by its code', tags: TAGS },
+  }, async (request: FastifyRequest<{ Params: { code: string } }>, reply) =>
+    ok(reply, await service.getSeal(request.params.code), 'Seal retrieved'));
+
+  app.get('/public/seal-keys', {
+    schema: { summary: 'The platform\'s seal public keys (Ed25519, SPKI DER base64)', tags: TAGS },
+  }, async (_request, reply) => ok(reply, sealPublicKeys(), 'Seal keys retrieved'));
 
   await app.register(async function protectedContracts(app: FastifyInstance) {
     app.addHook('preHandler', async (request, reply) => {

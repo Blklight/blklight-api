@@ -18,6 +18,7 @@ vi.mock('../../src/config/env', async () => {
 
 import postgres from 'postgres';
 import { eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import { createId } from '@paralleldrive/cuid2';
 import type { FastifyInstance } from 'fastify';
 import { db } from '../../src/db/index';
@@ -211,7 +212,7 @@ describe('contracts API', () => {
 
     const own = (await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data;
     expect(own.signatures[0].ip).toBeTruthy();
-    expect(own.events.map((e: { type: string }) => e.type)).toEqual(['sent', 'viewed', 'signed']);
+    expect(own.events.map((e: { type: string }) => e.type)).toEqual(['sent', 'viewed', 'signed', 'sealed']);
   });
 
   it('takes any document type; checks digits only for CPF and CNPJ', async () => {
@@ -276,6 +277,16 @@ describe('contracts API', () => {
     expect((await sign(carol, tokenOf(contractor.id), '123', '10.0.1.3')).error.code).toBe('SIGNER_LOGIN_REQUIRED');
     const done = await sign(alice, tokenOf(contractor.id), '123', '10.0.1.3');
     expect(done.data.status).toBe('signed');
+
+    // Sealed once everyone signed: the record verifies, documents masked, and tampering breaks it.
+    const code = done.data.seal.code as string;
+    const seal = (await call(null, 'GET', `/api/v1/public/seals/${code.toLowerCase()}`)).data;
+    expect(seal.valid).toBe(true);
+    expect(seal.record).toMatchObject({ code, kind: 'platform', contract: { hash, version: 1 } });
+    expect(seal.record.signers.map((x: { document: string }) => x.document)).toEqual(['123', '•••.•••.•47-25']);
+    await sql`UPDATE contract_seals SET record = jsonb_set(record, '{author}', '"Mallory"') WHERE code = ${code}`;
+    expect((await call(null, 'GET', `/api/v1/public/seals/${code}`)).data.valid).toBe(false);
+    expect((await call(null, 'GET', '/api/v1/public/seals/BLK-NONE-NONE-NONE')).status).toBe(404);
     expect((await call(alice, 'GET', `/api/v1/contracts/${id}`)).data.progress).toEqual({ signed: 2, total: 2 });
     expect((await call(alice, 'GET', '/api/v1/contracts/to-sign')).data.map((c: { partyId: string }) => c.partyId)).not.toContain(contractor.id);
   });
@@ -312,6 +323,9 @@ describe('contracts API', () => {
     const after = res.json().data;
     expect(after.status).toBe('signed');
     expect(after.external[0]).toMatchObject({ version: 1, hash: sent.snapshot.hash, digitallySigned: true, fileName: 'assinado.pdf' });
+    const seal = (await call(null, 'GET', `/api/v1/public/seals/${after.seals[0].code}`)).data;
+    expect(seal).toMatchObject({ valid: true, record: { kind: 'external', external: { fileName: 'assinado.pdf', digitallySigned: true } } });
+    expect(seal.record.external.sha256).toBe(createHash('sha256').update('%PDF-1.7 /ByteRange [0 1 2 3] %%EOF').digest('hex'));
 
     const url = `/api/v1/contracts/${sent.documentId}/external/${after.external[0].fileId}`;
     const download = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${alice.token}` } });

@@ -112,6 +112,10 @@ const envSchema = z
     COOKIE_SAMESITE: z.enum(["strict", "lax", "none"]).default("strict"),
     MAX_SESSIONS_PER_USER: z.coerce.number().int().positive().default(5),
     SIGNATURE_ENCRYPTION_KEY: z.string().min(64).optional(),
+    /** Ed25519 private key (PKCS#8 DER, base64) that seals signed contracts. */
+    CONTRACT_SEAL_KEY: z.string().min(40).optional(),
+    /** Earlier seal public keys (SPKI DER, base64, comma-separated): old seals keep verifying after a rotation. */
+    CONTRACT_SEAL_RETIRED_KEYS: z.string().optional(),
     GITHUB_CLIENT_ID: z.string().min(1).optional(),
     GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
