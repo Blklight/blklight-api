@@ -246,6 +246,13 @@
       "when": 1796744340653,
       "tag": "0038_contract_files",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796823738175,
+      "tag": "0039_contract_signers",
+      "breakpoints": true
     }
   ]
 }

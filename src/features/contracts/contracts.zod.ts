@@ -15,6 +15,13 @@ export const partySchema = z
     name: z.string().trim().min(1).max(200),
     taxId: text(32),
     idType: z.enum(ID_TYPES).optional(),
+    id: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
+    username: z
+      .string()
+      .trim()
+      .transform((v) => v.replace(/^@/, '').toLowerCase())
+      .pipe(z.string().max(40))
+      .optional(),
     email: z.union([z.literal(''), z.email()]),
     address: text(500),
   })

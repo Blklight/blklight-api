@@ -16,6 +16,16 @@ const ok = (reply: FastifyReply, data: unknown, message: string, code = 200) =>
 
 const me = (request: FastifyRequest) => resolveProfileIdFromUserId(request.user.userId);
 
+/** The caller's profile when a session comes along; public routes work without one. */
+async function viewer(request: FastifyRequest): Promise<string | null> {
+  try {
+    await request.jwtVerify();
+    return await me(request);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Contracts: the sending state of contract-type documents. /contracts needs a
  * session and the document's author; /public/contracts/:token is the client's
@@ -34,14 +44,7 @@ export default async function contractRoutes(app: FastifyInstance) {
     schema: { summary: 'Record the first view of the public link (the author\'s own visits do not count)', tags: TAGS },
   }, async (request: FastifyRequest<TokenParams>, reply) => {
     // Optional session: the author's own visits must not count as "viewed".
-    let viewer: string | null = null;
-    try {
-      await request.jwtVerify();
-      viewer = await me(request);
-    } catch {
-      viewer = null;
-    }
-    await service.markContractSeen(request.params.token, viewer);
+    await service.markContractSeen(request.params.token, await viewer(request));
     reply.code(204).send();
   });
 
@@ -51,14 +54,14 @@ export default async function contractRoutes(app: FastifyInstance) {
   }, async (request: FastifyRequest<TokenParams>, reply) => {
     const body = signSchema.parse(request.body);
     const ua = request.headers['user-agent'] ?? '';
-    ok(reply, await service.signContract(request.params.token, body, request.ip, ua), 'Contract signed');
+    ok(reply, await service.signContract(request.params.token, body, await viewer(request), request.ip, ua), 'Contract signed');
   });
 
   app.post('/public/contracts/:token/decline', {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
     schema: { summary: 'Decline the contract through the public link', tags: TAGS, body: toJsonSchema(declineSchema) },
   }, async (request: FastifyRequest<TokenParams>, reply) =>
-    ok(reply, await service.declineContract(request.params.token, declineSchema.parse(request.body)), 'Contract declined'));
+    ok(reply, await service.declineContract(request.params.token, declineSchema.parse(request.body), await viewer(request)), 'Contract declined'));
 
   await app.register(async function protectedContracts(app: FastifyInstance) {
     app.addHook('preHandler', async (request, reply) => {
@@ -68,6 +71,10 @@ export default async function contractRoutes(app: FastifyInstance) {
     app.get('/contracts', {
       schema: { summary: 'List the caller\'s contract documents with their sending state', tags: TAGS, security: AUTH },
     }, async (request, reply) => ok(reply, await service.listContracts(await me(request)), 'Contracts retrieved'));
+
+    app.get('/contracts/to-sign', {
+      schema: { summary: 'Contracts waiting for the caller\'s signature', tags: TAGS, security: AUTH },
+    }, async (request, reply) => ok(reply, await service.contractsToSign(await me(request)), 'Contracts retrieved'));
 
     app.get('/contracts/:documentId', {
       schema: { summary: 'Get the sending state of a contract document', tags: TAGS, security: AUTH },

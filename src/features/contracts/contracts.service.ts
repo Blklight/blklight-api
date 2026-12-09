@@ -1,20 +1,26 @@
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
 import { documents, documentStyles, documentTypes } from '../documents/documents.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { organizations } from '../organizations/organizations.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
-import { contractFiles, contracts, type ContractRow } from './contracts.schema';
+import { contractFiles, contracts, contractSigners, type ContractRow, type ContractSignerRow } from './contracts.schema';
 import { contractHash, emptyData, isExpired } from './contracts.rules';
 import { guessIdType, normalizeTaxId, partyIdType } from './contracts.tax-id';
 import type {
   Contract,
   ContractData,
   ContractEventType,
+  ContractFields,
+  ContractSigner,
+  ContractSnapshot,
   ContractStatus,
+  ContractToSign,
+  Party,
   PublicContract,
+  PublicSignature,
 } from './contracts.types';
 import type { ContractFieldsBody, DeclineBody, SignBody } from './contracts.zod';
 
@@ -48,9 +54,28 @@ async function loadDoc(tx: Db, profileId: string, documentId: string): Promise<D
 
 const dataOf = (row: ContractRow | null): ContractData => ({ ...emptyData(), ...((row?.data as Partial<ContractData>) ?? {}) });
 
-function toContract(doc: Doc, row: ContractRow | null): Contract {
+/** This version's signature of each party, by party id. */
+function signedBy(data: ContractData) {
+  const snapshot = data.snapshot;
+  const map = new Map<string, ContractData['signatures'][number]>();
+  if (!snapshot) return map;
+  for (const s of data.signatures) if (s.version === snapshot.version && s.partyId) map.set(s.partyId, s);
+  return map;
+}
+
+function toContract(doc: Doc, row: ContractRow | null, signerRows: ContractSignerRow[] = [], usernames = new Map<string, string>()): Contract {
   const data = dataOf(row);
   const status = (row?.status ?? 'draft') as ContractStatus;
+  const signed = signedBy(data);
+  const expected = data.snapshot?.signers ?? [];
+  const signers: ContractSigner[] = signerRows
+    .filter((r) => expected.includes(r.partyId))
+    .map((r) => ({
+      partyId: r.partyId,
+      token: r.token,
+      username: (r.profileId && usernames.get(r.profileId)) || null,
+      signedAt: signed.get(r.partyId)?.at ?? null,
+    }));
   return {
     ...data,
     documentId: doc.id,
@@ -62,7 +87,46 @@ function toContract(doc: Doc, row: ContractRow | null): Contract {
     updatedAt: row?.updatedAt.toISOString() ?? null,
     expired: data.snapshot ? isExpired(status, data.snapshot.fields) : false,
     outdated: data.snapshot ? contractHash(doc.title, doc.content, data.fields) !== data.snapshot.hash : false,
+    progress: { signed: expected.filter((id) => signed.has(id)).length, total: expected.length },
+    signers,
   };
+}
+
+/** The signer rows of a contract, with the usernames of their accounts. */
+async function loadSigners(tx: Db, contractId: string) {
+  const rows = await tx.select().from(contractSigners).where(eq(contractSigners.contractId, contractId));
+  const ids = rows.map((r) => r.profileId).filter((id): id is string => !!id);
+  const names = ids.length
+    ? await tx.select({ id: profiles.id, username: profiles.username }).from(profiles).where(inArray(profiles.id, ids))
+    : [];
+  return { rows, usernames: new Map(names.map((n) => [n.id, n.username])) };
+}
+
+/** Parties keep a stable id: signature areas and signers point to it. */
+const withPartyIds = (fields: ContractFields): ContractFields => ({
+  ...fields,
+  parties: fields.parties.map((p) => (p.id ? p : { ...p, id: createId() })),
+});
+
+/**
+ * The parties that sign on the platform: those with a platform signature area
+ * in the text (areas point to a party id, or to its index in older drafts).
+ * With none, the client signs, as before areas existed.
+ */
+export function signingParties(content: unknown, parties: Party[]): string[] {
+  const ids = new Set<string>();
+  const nodes = (content as { content?: { type?: string; attrs?: Record<string, unknown> }[] } | null)?.content ?? [];
+  for (const node of nodes) {
+    if (node.type !== 'signatureArea' || (node.attrs?.mode ?? 'platform') !== 'platform') continue;
+    const ref = node.attrs?.party;
+    const party = typeof ref === 'string' ? parties.find((p) => p.id === ref) : typeof ref === 'number' ? parties[ref] : undefined;
+    if (party?.id) ids.add(party.id);
+  }
+  if (ids.size === 0) {
+    const client = parties.find((p) => p.role === 'client');
+    if (client?.id) ids.add(client.id);
+  }
+  return [...ids];
 }
 
 const log = (data: ContractData, type: ContractEventType, detail?: string) => {
@@ -102,7 +166,8 @@ async function mutate(
       .set({ ...state, updatedAt: new Date() })
       .where(eq(contracts.id, row!.id))
       .returning();
-    return toContract(doc, saved!);
+    const { rows, usernames } = await loadSigners(tx, row!.id);
+    return toContract(doc, saved!, rows, usernames);
   });
 }
 
@@ -123,21 +188,26 @@ export async function listContracts(profileId: string): Promise<Contract[]> {
 export async function getContract(profileId: string, documentId: string): Promise<Contract> {
   const doc = await loadDoc(db, profileId, documentId);
   const [row] = await db.select().from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
-  return toContract(doc, row ?? null);
+  if (!row) return toContract(doc, null);
+  const { rows, usernames } = await loadSigners(db, row.id);
+  return toContract(doc, row, rows, usernames);
 }
 
 /** Fields stay editable after send: the frozen copy is what counts, and `outdated` flags the drift. */
 export function saveFields(profileId: string, documentId: string, fields: ContractFieldsBody) {
   return mutate(profileId, documentId, (state) => {
-    state.data.fields = fields;
+    state.data.fields = withPartyIds(fields);
   });
 }
 
 /** Freezes title, content, style and fields as a new version; earlier signatures stay in the history. */
 export function sendContract(profileId: string, documentId: string) {
   return mutate(profileId, documentId, async (state, doc, tx) => {
-    const { fields } = state.data;
+    const fields = withPartyIds(state.data.fields);
+    state.data.fields = fields;
     if (!fields.parties.some((p) => p.role === 'client')) throw contractError('MISSING_CLIENT_PARTY', 422);
+    const signerIds = signingParties(doc.content, fields.parties);
+    await syncSigners(tx, documentId, signerIds, fields.parties);
     const [style] = await tx.select().from(documentStyles).where(eq(documentStyles.documentId, doc.id)).limit(1);
     const { id: _id, documentId: _doc, updatedAt: _at, ...frozenStyle } = style ?? ({} as Record<string, unknown>);
     const [author] = await tx
@@ -163,15 +233,58 @@ export function sendContract(profileId: string, documentId: string) {
       fields,
       hash: contractHash(doc.title, doc.content, fields),
       sentAt: new Date().toISOString(),
+      signers: signerIds,
     };
     log(state.data, 'sent', `v${state.version}`);
   });
 }
 
+/**
+ * One signer row per signing party: links survive resends, the account follows
+ * the party's username (which must exist), parties that no longer sign go.
+ */
+async function syncSigners(tx: DbTransaction, documentId: string, partyIds: string[], parties: Party[]) {
+  const [row] = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
+  const contractId = row!.id;
+  for (const partyId of partyIds) {
+    const username = parties.find((p) => p.id === partyId)?.username;
+    let profileId: string | null = null;
+    if (username) {
+      const [profile] = await tx.select({ id: profiles.id }).from(profiles).where(eq(profiles.username, username)).limit(1);
+      if (!profile) throw contractError('SIGNER_NOT_FOUND', 422);
+      profileId = profile.id;
+    }
+    await tx
+      .insert(contractSigners)
+      .values({ id: createId(), contractId, partyId, profileId, token: randomToken() })
+      .onConflictDoUpdate({ target: [contractSigners.contractId, contractSigners.partyId], set: { profileId } });
+  }
+  await tx
+    .delete(contractSigners)
+    .where(
+      partyIds.length
+        ? and(eq(contractSigners.contractId, contractId), notInArray(contractSigners.partyId, partyIds))
+        : eq(contractSigners.contractId, contractId)
+    );
+  // A revoked link comes back on resend.
+  const revoked = await tx
+    .select({ id: contractSigners.id })
+    .from(contractSigners)
+    .where(and(eq(contractSigners.contractId, contractId), isNull(contractSigners.token)));
+  for (const r of revoked) await tx.update(contractSigners).set({ token: randomToken() }).where(eq(contractSigners.id, r.id));
+}
+
 export function setPublicLink(profileId: string, documentId: string, action: 'revoke' | 'regenerate') {
-  return mutate(profileId, documentId, (state) => {
+  return mutate(profileId, documentId, async (state, _doc, tx) => {
     if (!state.data.snapshot) throw contractError('INVALID_TRANSITION');
     state.publicToken = action === 'regenerate' ? randomToken() : null;
+    const [row] = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.documentId, documentId)).limit(1);
+    const signers = await tx.select({ id: contractSigners.id }).from(contractSigners).where(eq(contractSigners.contractId, row!.id));
+    for (const signer of signers)
+      await tx
+        .update(contractSigners)
+        .set({ token: action === 'regenerate' ? randomToken() : null })
+        .where(eq(contractSigners.id, signer.id));
     log(state.data, action === 'regenerate' ? 'link_regenerated' : 'link_revoked');
   });
 }
@@ -226,7 +339,9 @@ export async function currentSignature(tx: Db, documentId: string, title: string
   const data = dataOf(row);
   const snapshot = data.snapshot;
   if (!snapshot || contractHash(title, content, data.fields) !== snapshot.hash) return null;
-  const link = [...data.signatures].reverse().find((s) => s.version === snapshot.version);
+  const client = snapshot.fields.parties.find((p) => p.role === 'client');
+  const ofVersion = [...data.signatures].reverse().filter((s) => s.version === snapshot.version);
+  const link = ofVersion.find((s) => client?.id && s.partyId === client.id) ?? ofVersion[0];
   const external = [...data.external].reverse().find((s) => s.version === snapshot.version);
   if (link) return { name: link.name, at: link.at, version: snapshot.version, hash: snapshot.hash, via: 'link' as const };
   if (external) return { name: null, at: external.at, version: snapshot.version, hash: snapshot.hash, via: 'external' as const };
@@ -235,30 +350,60 @@ export async function currentSignature(tx: Db, documentId: string, title: string
 
 // ── Public (token only) ───────────────────────────────────────────────────
 
-function toPublic(state: State): PublicContract {
+const publicSignature = (s: ContractData['signatures'][number]): PublicSignature => ({
+  name: s.name,
+  taxId: s.taxId,
+  idType: s.idType,
+  at: s.at,
+  hash: s.hash,
+  version: s.version,
+  partyId: s.partyId,
+});
+
+function toPublic(state: State, signer: Signer | null): PublicContract {
   const snapshot = state.data.snapshot!;
   const signature = [...state.data.signatures].reverse().find((s) => s.version === snapshot.version) ?? null;
   const external = [...state.data.external].reverse().find((s) => s.version === snapshot.version) ?? null;
+  const signed = signedBy(state.data);
   return {
     status: state.status,
     expired: isExpired(state.status, snapshot.fields),
     snapshot,
-    signature: signature && {
-      name: signature.name,
-      taxId: signature.taxId,
-      idType: signature.idType,
-      at: signature.at,
-      hash: signature.hash,
-      version: signature.version,
-    },
+    signature: signature && publicSignature(signature),
+    signatures: (snapshot.signers ?? []).map((partyId) => {
+      const s = signed.get(partyId);
+      return { partyId, signature: s ? publicSignature(s) : null };
+    }),
+    me: signer && { partyId: signer.partyId, username: signer.username },
     external: external && { at: external.at, hash: external.hash, version: external.version },
   };
 }
 
-/** A token exists only after send, so the snapshot is always set here; no events or IPs leak. */
-async function withToken<T>(token: string, fn: (state: State, row: ContractRow, tx: DbTransaction) => Promise<T> | T) {
+interface Signer {
+  partyId: string;
+  profileId: string | null;
+  username: string | null;
+}
+
+/**
+ * A link is a signer's token (signs for that party) or the contract's own
+ * token (view only). Tokens exist only after send, so the snapshot is set; no
+ * events or IPs leak.
+ */
+async function withToken<T>(token: string, fn: (state: State, signer: Signer | null, row: ContractRow, tx: DbTransaction) => Promise<T> | T) {
   return db.transaction(async (tx) => {
-    const [row] = await tx.select().from(contracts).where(eq(contracts.publicToken, token)).for('update').limit(1);
+    const [bySigner] = await tx
+      .select({ contractId: contractSigners.contractId, partyId: contractSigners.partyId, profileId: contractSigners.profileId, username: profiles.username })
+      .from(contractSigners)
+      .leftJoin(profiles, eq(profiles.id, contractSigners.profileId))
+      .where(eq(contractSigners.token, token))
+      .limit(1);
+    const [row] = await tx
+      .select()
+      .from(contracts)
+      .where(bySigner ? eq(contracts.id, bySigner.contractId) : eq(contracts.publicToken, token))
+      .for('update')
+      .limit(1);
     if (!row || !(row.data as ContractData).snapshot) throw new NotFoundError('Contract not found');
     const [doc] = await tx
       .select({ id: documents.id })
@@ -267,7 +412,8 @@ async function withToken<T>(token: string, fn: (state: State, row: ContractRow, 
       .limit(1);
     if (!doc) throw new NotFoundError('Contract not found');
     const state: State = { status: row.status as ContractStatus, publicToken: row.publicToken, version: row.version, data: dataOf(row) };
-    const result = await fn(state, row, tx);
+    const signer = bySigner ? { partyId: bySigner.partyId, profileId: bySigner.profileId, username: bySigner.username ?? null } : null;
+    const result = await fn(state, signer, row, tx);
     await tx.update(contracts).set({ ...state, updatedAt: new Date() }).where(eq(contracts.id, row.id));
     return result;
   });
@@ -280,7 +426,7 @@ export const getPublicContract = (token: string) => withToken(token, toPublic);
  * view separately: the first one by someone other than the author records "viewed".
  */
 export function markContractSeen(token: string, viewerProfileId: string | null) {
-  return withToken(token, async (state, row, tx) => {
+  return withToken(token, async (state, _signer, row, tx) => {
     if (state.data.viewedAt) return;
     const [doc] = await tx.select({ authorId: documents.authorId }).from(documents).where(eq(documents.id, row.documentId)).limit(1);
     if (doc?.authorId === viewerProfileId) return;
@@ -289,45 +435,69 @@ export function markContractSeen(token: string, viewerProfileId: string | null) 
   });
 }
 
-/** Must be signable now; `hash` is the copy the client read, so a resend in between is caught. */
-function assertSignable(state: State, hash: string) {
+/** Must be signable now by this link's party; `hash` is the copy read, so a resend in between is caught. */
+function assertSignable(state: State, signer: Signer | null, viewerProfileId: string | null, hash: string): ContractSnapshot {
   const snapshot = state.data.snapshot!;
   if (state.status !== 'sent') throw contractError('INVALID_TRANSITION');
+  if (!signer || !(snapshot.signers ?? []).includes(signer.partyId)) throw contractError('NOT_A_SIGNER', 403);
+  if (signer.profileId && signer.profileId !== viewerProfileId) throw contractError('SIGNER_LOGIN_REQUIRED', 403);
   if (isExpired(state.status, snapshot.fields)) throw contractError('EXPIRED');
   if (hash !== snapshot.hash) throw contractError('STALE_COPY');
   return snapshot;
 }
 
-export function signContract(token: string, input: SignBody, ip: string, userAgent: string) {
-  return withToken(token, (state) => {
-    const snapshot = assertSignable(state, input.hash);
+export function signContract(token: string, input: SignBody, viewerProfileId: string | null, ip: string, userAgent: string) {
+  return withToken(token, (state, signer) => {
+    const snapshot = assertSignable(state, signer, viewerProfileId, input.hash);
+    const partyId = signer!.partyId;
+    if (signedBy(state.data).has(partyId)) throw contractError('INVALID_TRANSITION');
+    const party = snapshot.fields.parties.find((p) => p.id === partyId);
     const taxId = normalizeTaxId(input.taxId);
-    // A client party with a document binds who may sign: the number must match, whatever its type.
-    const expected = snapshot.fields.parties.find((p) => p.role === 'client' && normalizeTaxId(p.taxId));
-    if (expected && normalizeTaxId(expected.taxId) !== taxId) throw contractError('TAX_ID_MISMATCH', 422);
-    const at = new Date().toISOString();
-    state.status = 'signed';
+    // A party with a document binds who may sign for it: the number must match, whatever its type.
+    if (party && normalizeTaxId(party.taxId) && normalizeTaxId(party.taxId) !== taxId) throw contractError('TAX_ID_MISMATCH', 422);
     state.data.signatures.push({
       version: snapshot.version,
       hash: snapshot.hash,
       name: input.name,
       taxId,
-      idType: expected ? partyIdType(expected) : guessIdType(taxId),
-      at,
+      idType: party && normalizeTaxId(party.taxId) ? partyIdType(party) : guessIdType(taxId),
+      partyId,
+      at: new Date().toISOString(),
       ip,
       userAgent: userAgent.slice(0, 500),
     });
+    const signed = signedBy(state.data);
+    if ((snapshot.signers ?? []).every((id) => signed.has(id))) state.status = 'signed';
     log(state.data, 'signed', input.name);
-    return toPublic(state);
+    return toPublic(state, signer);
   });
 }
 
-export function declineContract(token: string, input: DeclineBody) {
-  return withToken(token, (state) => {
-    assertSignable(state, input.hash);
+export function declineContract(token: string, input: DeclineBody, viewerProfileId: string | null) {
+  return withToken(token, (state, signer) => {
+    assertSignable(state, signer, viewerProfileId, input.hash);
     state.status = 'declined';
     state.data.declineReason = input.reason || null;
     log(state.data, 'declined', state.data.declineReason ?? undefined);
-    return toPublic(state);
+    return toPublic(state, signer);
+  });
+}
+
+/** Contracts waiting for the caller's signature: sent, not expired, their party not signed yet. */
+export async function contractsToSign(profileId: string): Promise<ContractToSign[]> {
+  const rows = await db
+    .select({ token: contractSigners.token, partyId: contractSigners.partyId, row: contracts, title: documents.title })
+    .from(contractSigners)
+    .innerJoin(contracts, eq(contracts.id, contractSigners.contractId))
+    .innerJoin(documents, and(eq(documents.id, contracts.documentId), isNull(documents.deletedAt)))
+    .where(and(eq(contractSigners.profileId, profileId), eq(contracts.status, 'sent')))
+    .orderBy(desc(contracts.updatedAt));
+  return rows.flatMap(({ token, partyId, row }) => {
+    const data = dataOf(row);
+    const snapshot = data.snapshot;
+    if (!token || !snapshot || !(snapshot.signers ?? []).includes(partyId)) return [];
+    if (isExpired(row.status, snapshot.fields) || signedBy(data).has(partyId)) return [];
+    const party = snapshot.fields.parties.find((p) => p.id === partyId);
+    return [{ token, title: snapshot.title, partyId, role: party?.role ?? 'client', sentAt: snapshot.sentAt, author: snapshot.author }];
   });
 }
