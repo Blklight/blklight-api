@@ -200,6 +200,7 @@ describe('documents.service', () => {
       } as never);
       queueSelectResults(
         [draftDocument],
+        [{ name: 'article' }],
         [{ id: 'author1', userId: 'user1', username: 'author', displayName: null }],
         [publishedDocument],
         []
