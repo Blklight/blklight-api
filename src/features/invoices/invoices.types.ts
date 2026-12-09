@@ -119,6 +119,17 @@ export interface ContractSnapshot {
   title: string;
   /** TipTap JSON copied at send; rendered like a published document. Null until the API fills it. */
   content: unknown | null;
+  /** Set when the contract was already signed (link or external PDF) for exactly this copy; the client then skips "Li e aceito". */
+  signature?: ContractSignatureRef | null;
+}
+
+export interface ContractSignatureRef {
+  /** Null when signed outside the platform (attached PDF). */
+  name: string | null;
+  at: string;
+  version: number;
+  hash: string;
+  via: 'link' | 'external';
 }
 
 export interface Invoice {

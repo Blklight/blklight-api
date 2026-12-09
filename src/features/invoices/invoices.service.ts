@@ -6,6 +6,7 @@ import { organizationMembers } from '../organizations/organizations.schema';
 import { documents, documentTypes } from '../documents/documents.schema';
 import { AppError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { invoiceBrands, invoiceClients, invoices, type InvoiceRow } from './invoices.schema';
+import { currentSignature } from '../contracts/contracts.service';
 import {
   addDays,
   canConvert,
@@ -408,7 +409,14 @@ export function sendInvoice(profileId: string, id: string) {
     inv.brandSnapshot = await readBrand(tx, owner);
     inv.contractDocumentId = contract?.id ?? null;
     inv.contractTitle = contract?.title ?? null;
-    inv.contractSnapshot = contract ? { documentId: contract.id, title: contract.title, content: contract.content } : null;
+    inv.contractSnapshot = contract
+      ? {
+          documentId: contract.id,
+          title: contract.title,
+          content: contract.content,
+          signature: await currentSignature(tx, contract.id, contract.title, contract.content),
+        }
+      : null;
     inv.totalCentsSnapshot = totalsOf(inv).totalCents;
     log(inv, 'sent');
     return inv;
@@ -535,7 +543,8 @@ export function decideQuote(token: string, input: DecisionBody, ip: string) {
     if (isExpired(inv)) throw invoiceError('EXPIRED');
     const at = new Date().toISOString();
     if (input.decision === 'approve') {
-      if (inv.contractSnapshot && !input.acceptContract) throw invoiceError('CONTRACT_NOT_ACCEPTED', 400);
+      if (inv.contractSnapshot && !inv.contractSnapshot.signature && !input.acceptContract)
+        throw invoiceError('CONTRACT_NOT_ACCEPTED', 400);
       inv.status = 'approved';
       inv.approval = { name: input.name, at, ip, contractTitle: inv.contractSnapshot?.title ?? null };
       log(inv, 'approved', input.name);
