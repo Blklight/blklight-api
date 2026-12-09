@@ -193,20 +193,37 @@ describe('contracts API', () => {
     expect((await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data.viewedAt).not.toBeNull();
 
     const base = { name: 'Maria Cliente', taxId: CPF, accept: true, hash: pub.snapshot.hash };
-    expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, taxId: '111.111.111-11' })).status).toBe(400);
+    expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, taxId: '1' })).status).toBe(400);
+    expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, taxId: '111.111.111-11' })).code).toBe('TAX_ID_MISMATCH');
     expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, taxId: '11.222.333/0001-81' })).code).toBe('TAX_ID_MISMATCH');
     expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, accept: false })).status).toBe(400);
     expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, { ...base, hash: 'a'.repeat(64) })).code).toBe('STALE_COPY');
 
     const signed = await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, base);
     expect(signed.data.status).toBe('signed');
-    expect(signed.data.signature).toMatchObject({ name: 'Maria Cliente', taxId: '52998224725', hash: pub.snapshot.hash, version: 1 });
+    expect(signed.data.signature).toMatchObject({ name: 'Maria Cliente', taxId: '52998224725', idType: 'cpf', hash: pub.snapshot.hash, version: 1 });
     expect(signed.data.signature).not.toHaveProperty('ip');
     expect((await call(null, 'POST', `/api/v1/public/contracts/${token}/sign`, base)).code).toBe('INVALID_TRANSITION');
 
     const own = (await call(alice, 'GET', `/api/v1/contracts/${sent.documentId}`)).data;
     expect(own.signatures[0].ip).toBeTruthy();
     expect(own.events.map((e: { type: string }) => e.type)).toEqual(['sent', 'viewed', 'signed']);
+  });
+
+  it('takes any document type; checks digits only for CPF and CNPJ', async () => {
+    const id = await newContract(alice);
+    const withClient = (patch: Record<string, unknown>) => fields({ parties: [{ ...client, ...patch }] });
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, withClient({ idType: 'cpf', taxId: '111.111.111-11' }))).status).toBe(400);
+    expect((await call(alice, 'PUT', `/api/v1/contracts/${id}`, withClient({ idType: 'cnpj', taxId: CPF }))).status).toBe(400);
+
+    const sent = await sentContract(alice, { parties: [{ ...client, idType: 'passport', taxId: 'AB 123456' }] });
+    const pub = (await call(null, 'GET', `/api/v1/public/contracts/${sent.publicToken}`)).data;
+    const base = { name: 'Maria Cliente', accept: true, hash: pub.snapshot.hash };
+    // Own address: signing is rate limited per IP, and the other tests sign from the default one.
+    const sign = async (taxId: string) =>
+      (await app.inject({ method: 'POST', url: `/api/v1/public/contracts/${sent.publicToken}/sign`, payload: { ...base, taxId }, remoteAddress: '10.0.0.7' })).json();
+    expect((await sign('AB 999999')).error.code).toBe('TAX_ID_MISMATCH');
+    expect((await sign('ab-123456')).data.signature).toMatchObject({ taxId: 'AB123456', idType: 'passport' });
   });
 
   it('blocks expired links, declines with a reason and revokes', async () => {

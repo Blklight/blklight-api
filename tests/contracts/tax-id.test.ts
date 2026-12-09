@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatTaxId, normalizeTaxId, taxIdKind } from '../../src/features/contracts/contracts.tax-id';
+import {
+  formatDocument,
+  formatTaxId,
+  guessIdType,
+  normalizeTaxId,
+  partyIdType,
+  taxIdKind,
+  validDocument,
+} from '../../src/features/contracts/contracts.tax-id';
 import { canonicalJson, contractHash, EMPTY_FIELDS } from '../../src/features/contracts/contracts.rules';
 
 describe('taxIdKind', () => {
@@ -35,5 +43,28 @@ describe('contractHash', () => {
     expect(a).toBe(b);
     expect(a).toMatch(/^[a-f0-9]{64}$/);
     expect(contractHash('T2', { type: 'doc', content: [] }, EMPTY_FIELDS)).not.toBe(a);
+  });
+});
+
+describe('document types', () => {
+  it('checks digits only for CPF and CNPJ', () => {
+    expect(validDocument('529.982.247-25', 'cpf')).toBe(true);
+    expect(validDocument('529.982.247-24', 'cpf')).toBe(false);
+    expect(validDocument('11.222.333/0001-81', 'cpf')).toBe(false);
+    expect(validDocument('MG-12.345.678', 'rg')).toBe(true);
+    expect(validDocument('X1', 'passport')).toBe(false);
+  });
+
+  it('guesses the type of a number saved without one', () => {
+    expect(guessIdType('529.982.247-25')).toBe('cpf');
+    expect(guessIdType('11.222.333/0001-81')).toBe('cnpj');
+    expect(guessIdType('AB123456')).toBe('other');
+    expect(guessIdType('')).toBe('cpf');
+    expect(partyIdType({ taxId: '529.982.247-25', idType: 'rg' })).toBe('rg');
+  });
+
+  it('formats CPF and CNPJ, keeps other documents as typed', () => {
+    expect(formatDocument('52998224725', 'cpf')).toBe('529.982.247-25');
+    expect(formatDocument(' AB 123456 ', 'passport')).toBe('AB 123456');
   });
 });

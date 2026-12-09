@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { taxIdKind } from './contracts.tax-id';
+import { ID_TYPES, validDocument } from './contracts.tax-id';
 import { PARTY_ROLES } from './contracts.types';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date');
@@ -9,14 +9,19 @@ const currency = z
   .regex(/^[A-Z]{3}$/, 'Invalid currency')
   .refine((code) => Intl.supportedValuesOf('currency').includes(code), 'Unsupported currency');
 
-export const partySchema = z.object({
-  role: z.enum(PARTY_ROLES),
-  name: z.string().trim().min(1).max(200),
-  // Free text: foreign parties have other documents; only the signer's is checked.
-  taxId: text(32),
-  email: z.union([z.literal(''), z.email()]),
-  address: text(500),
-});
+export const partySchema = z
+  .object({
+    role: z.enum(PARTY_ROLES),
+    name: z.string().trim().min(1).max(200),
+    taxId: text(32),
+    idType: z.enum(ID_TYPES).optional(),
+    email: z.union([z.literal(''), z.email()]),
+    address: text(500),
+  })
+  .refine((p) => !p.taxId || !p.idType || validDocument(p.taxId, p.idType), {
+    path: ['taxId'],
+    message: 'Invalid document for its type',
+  });
 
 export const contractFieldsSchema = z
   .object({
@@ -41,7 +46,7 @@ const copyHash = z.string().regex(/^[a-f0-9]{64}$/, 'Invalid hash');
 export const signSchema = z.object({
   hash: copyHash,
   name: z.string().trim().min(3).max(200),
-  taxId: z.string().trim().max(32).refine((v) => taxIdKind(v) !== null, 'Invalid CPF or CNPJ'),
+  taxId: z.string().trim().min(3).max(32),
   accept: z.literal(true),
 });
 

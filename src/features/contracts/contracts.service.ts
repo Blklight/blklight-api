@@ -8,7 +8,7 @@ import { organizations } from '../organizations/organizations.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
 import { contractFiles, contracts, type ContractRow } from './contracts.schema';
 import { contractHash, emptyData, isExpired } from './contracts.rules';
-import { normalizeTaxId, taxIdKind } from './contracts.tax-id';
+import { guessIdType, normalizeTaxId, partyIdType } from './contracts.tax-id';
 import type {
   Contract,
   ContractData,
@@ -246,6 +246,7 @@ function toPublic(state: State): PublicContract {
     signature: signature && {
       name: signature.name,
       taxId: signature.taxId,
+      idType: signature.idType,
       at: signature.at,
       hash: signature.hash,
       version: signature.version,
@@ -301,8 +302,8 @@ export function signContract(token: string, input: SignBody, ip: string, userAge
   return withToken(token, (state) => {
     const snapshot = assertSignable(state, input.hash);
     const taxId = normalizeTaxId(input.taxId);
-    // A client party with a valid CPF/CNPJ binds who may sign.
-    const expected = snapshot.fields.parties.find((p) => p.role === 'client' && taxIdKind(p.taxId));
+    // A client party with a document binds who may sign: the number must match, whatever its type.
+    const expected = snapshot.fields.parties.find((p) => p.role === 'client' && normalizeTaxId(p.taxId));
     if (expected && normalizeTaxId(expected.taxId) !== taxId) throw contractError('TAX_ID_MISMATCH', 422);
     const at = new Date().toISOString();
     state.status = 'signed';
@@ -311,6 +312,7 @@ export function signContract(token: string, input: SignBody, ip: string, userAge
       hash: snapshot.hash,
       name: input.name,
       taxId,
+      idType: expected ? partyIdType(expected) : guessIdType(taxId),
       at,
       ip,
       userAgent: userAgent.slice(0, 500),
