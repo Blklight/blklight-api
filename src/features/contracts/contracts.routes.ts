@@ -4,7 +4,7 @@ import { resolveProfileIdFromUserId } from '../../utils/profile';
 import * as service from './contracts.service';
 import { sealPublicKeys } from './contracts.seal';
 import { AppError, ValidationError } from '../../utils/errors';
-import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema } from './contracts.zod';
+import { contractFieldsSchema, declineSchema, linkActionSchema, signSchema, codeRequestSchema } from './contracts.zod';
 
 const TAGS = ['contracts'];
 const AUTH = [{ bearerAuth: [] }];
@@ -57,6 +57,12 @@ export default async function contractRoutes(app: FastifyInstance) {
     const ua = request.headers['user-agent'] ?? '';
     ok(reply, await service.signContract(request.params.token, body, await viewer(request), request.ip, ua), 'Contract signed');
   });
+
+  app.post('/public/contracts/:token/code', {
+    config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
+    schema: { summary: 'Email a code to the link\'s party, when it signs with one', tags: TAGS, body: toJsonSchema(codeRequestSchema) },
+  }, async (request: FastifyRequest<TokenParams>, reply) =>
+    ok(reply, await service.requestSignCode(request.params.token, codeRequestSchema.parse(request.body), await viewer(request)), 'Code sent'));
 
   app.post('/public/contracts/:token/decline', {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },

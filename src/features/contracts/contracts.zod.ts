@@ -23,7 +23,12 @@ export const partySchema = z
       .pipe(z.string().max(40))
       .optional(),
     email: z.union([z.literal(''), z.email()]),
+    emailCode: z.boolean().optional(),
     address: text(500),
+  })
+  .refine((p) => !p.emailCode || !!p.email, {
+    path: ['emailCode'],
+    message: 'A code by email needs the party\'s email',
   })
   .refine((p) => !p.taxId || !p.idType || validDocument(p.taxId, p.idType), {
     path: ['taxId'],
@@ -55,10 +60,15 @@ export const signSchema = z.object({
   name: z.string().trim().min(3).max(200),
   taxId: z.string().trim().min(3).max(32),
   accept: z.literal(true),
+  /** Required when the party signs with a code sent by email. */
+  code: z.string().trim().regex(/^\d{6}$/).optional(),
 });
+
+export const codeRequestSchema = z.object({ hash: copyHash });
 
 export const declineSchema = z.object({ hash: copyHash, reason: text(1000) });
 
 export type ContractFieldsBody = z.infer<typeof contractFieldsSchema>;
 export type SignBody = z.infer<typeof signSchema>;
 export type DeclineBody = z.infer<typeof declineSchema>;
+export type CodeRequestBody = z.infer<typeof codeRequestSchema>;

@@ -1,14 +1,18 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
 import { documents, documentStyles, documentTypes } from '../documents/documents.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { organizations } from '../organizations/organizations.schema';
 import { AppError, NotFoundError } from '../../utils/errors';
-import { contractFiles, contractSeals, contracts, contractSigners, type ContractRow, type ContractSignerRow } from './contracts.schema';
+import { features } from '../../config/features';
+import { sendEmailNow } from '../email/email.service';
+import { renderSignCodeEmail } from '../email/email.templates';
+import { contractFiles, contractSeals, contracts, contractSignCodes, contractSigners, type ContractRow, type ContractSignerRow } from './contracts.schema';
 import { maskDocument, newSealCode, sealRecord, verifySeal } from './contracts.seal';
-import { contractHash, emptyData, isExpired } from './contracts.rules';
+import { stamp, type Timestamp } from './contracts.tsa';
+import { canonicalJson, contractHash, emptyData, isExpired } from './contracts.rules';
 import { formatDocument, guessIdType, normalizeTaxId, partyIdType } from './contracts.tax-id';
 import type {
   Contract,
@@ -25,7 +29,7 @@ import type {
   PublicSignature,
   SealRecord,
 } from './contracts.types';
-import type { ContractFieldsBody, DeclineBody, SignBody } from './contracts.zod';
+import type { CodeRequestBody, ContractFieldsBody, DeclineBody, SignBody } from './contracts.zod';
 
 /** Domain errors; codes match the front's ContractApiError. */
 const contractError = (code: string, status = 409) => new AppError(code, code, status);
@@ -89,6 +93,7 @@ function toContract(doc: Doc, row: ContractRow | null, signerRows: ContractSigne
     version: row?.version ?? 0,
     updatedAt: row?.updatedAt.toISOString() ?? null,
     expired: data.snapshot ? isExpired(status, data.snapshot.fields) : false,
+    emailCodeAvailable: features.email,
     outdated: data.snapshot ? contractHash(doc.title, doc.content, data.fields) !== data.snapshot.hash : false,
     progress: { signed: expected.filter((id) => signed.has(id)).length, total: expected.length },
     signers,
@@ -217,6 +222,7 @@ export function sendContract(profileId: string, documentId: string) {
     state.data.fields = fields;
     if (!fields.parties.some((p) => p.role === 'client')) throw contractError('MISSING_CLIENT_PARTY', 422);
     const signerIds = signingParties(doc.content, fields.parties);
+    if (!features.email && fields.parties.some((p) => p.emailCode && p.id && signerIds.includes(p.id))) throw contractError('EMAIL_UNAVAILABLE', 503);
     await syncSigners(tx, documentId, signerIds, fields.parties);
     const [style] = await tx.select().from(documentStyles).where(eq(documentStyles.documentId, doc.id)).limit(1);
     const { id: _id, documentId: _doc, updatedAt: _at, ...frozenStyle } = style ?? ({} as Record<string, unknown>);
@@ -304,7 +310,7 @@ async function sealVersion(tx: DbTransaction, contractId: string, data: Contract
       if (!s) return [];
       const party = snapshot.fields.parties.find((p) => p.id === partyId);
       const idType = s.idType ?? guessIdType(s.taxId);
-      return [{ role: party?.role ?? 'client', party: party?.name ?? '', name: s.name, document: maskDocument(formatDocument(s.taxId, idType)), idType, at: s.at }];
+      return [{ role: party?.role ?? 'client', party: party?.name ?? '', name: s.name, document: maskDocument(formatDocument(s.taxId, idType)), idType, at: s.at, ...(s.emailVerified ? { emailVerified: s.emailVerified } : {}) }];
     }),
     external,
     sealedAt: new Date().toISOString(),
@@ -334,7 +340,13 @@ export function setPublicLink(profileId: string, documentId: string, action: 're
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 /** The owner attaches the current version signed outside (gov.br etc.); the contract counts as signed. */
-export function attachExternalPdf(profileId: string, documentId: string, file: { fileName: string; data: Buffer }) {
+export async function attachExternalPdf(profileId: string, documentId: string, file: { fileName: string; data: Buffer }) {
+  const contract = await attachExternalPdfTx(profileId, documentId, file);
+  stampLater(contract.seals?.at(-1)?.code);
+  return contract;
+}
+
+function attachExternalPdfTx(profileId: string, documentId: string, file: { fileName: string; data: Buffer }) {
   if (file.data.length > MAX_PDF_BYTES) throw contractError('FILE_TOO_LARGE', 413);
   if (file.data.subarray(0, 5).toString('latin1') !== '%PDF-') throw contractError('NOT_A_PDF', 422);
   return mutate(profileId, documentId, async (state, _doc, tx) => {
@@ -418,7 +430,14 @@ function toPublic(state: State, signer: Signer | null): PublicContract {
       const s = signed.get(partyId);
       return { partyId, signature: s ? publicSignature(s) : null };
     }),
-    me: signer && { partyId: signer.partyId, username: signer.username },
+    me: signer && {
+      partyId: signer.partyId,
+      username: signer.username,
+      email: (() => {
+        const party = snapshot.fields.parties.find((p) => p.id === signer.partyId);
+        return party?.emailCode && party.email ? maskEmail(party.email) : null;
+      })(),
+    },
     external: external && { at: external.at, hash: external.hash, version: external.version },
     seal: [...(state.data.seals ?? [])].reverse().find((s) => s.version === snapshot.version) ?? null,
   };
@@ -491,7 +510,13 @@ function assertSignable(state: State, signer: Signer | null, viewerProfileId: st
   return snapshot;
 }
 
-export function signContract(token: string, input: SignBody, viewerProfileId: string | null, ip: string, userAgent: string) {
+export async function signContract(token: string, input: SignBody, viewerProfileId: string | null, ip: string, userAgent: string) {
+  const view = await signContractTx(token, input, viewerProfileId, ip, userAgent);
+  stampLater(view.seal?.code);
+  return view;
+}
+
+function signContractTx(token: string, input: SignBody, viewerProfileId: string | null, ip: string, userAgent: string) {
   return withToken(token, async (state, signer, row, tx) => {
     const snapshot = assertSignable(state, signer, viewerProfileId, input.hash);
     const partyId = signer!.partyId;
@@ -500,6 +525,7 @@ export function signContract(token: string, input: SignBody, viewerProfileId: st
     const taxId = normalizeTaxId(input.taxId);
     // A party with a document binds who may sign for it: the number must match, whatever its type.
     if (party && normalizeTaxId(party.taxId) && normalizeTaxId(party.taxId) !== taxId) throw contractError('TAX_ID_MISMATCH', 422);
+    const emailVerified = party?.emailCode ? await checkSignCode(tx, row.id, partyId, snapshot.version, input.code, party.email) : undefined;
     state.data.signatures.push({
       version: snapshot.version,
       hash: snapshot.hash,
@@ -507,6 +533,7 @@ export function signContract(token: string, input: SignBody, viewerProfileId: st
       taxId,
       idType: party && normalizeTaxId(party.taxId) ? partyIdType(party) : guessIdType(taxId),
       partyId,
+      ...(emailVerified ? { emailVerified } : {}),
       at: new Date().toISOString(),
       ip,
       userAgent: userAgent.slice(0, 500),
@@ -519,6 +546,81 @@ export function signContract(token: string, input: SignBody, viewerProfileId: st
     }
     return toPublic(state, signer);
   });
+}
+
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+const CODE_RESEND_SECONDS = 60;
+
+const codeHash = (contractId: string, partyId: string, code: string) =>
+  createHash('sha256').update(`${contractId}:${partyId}:${code}`).digest('hex');
+
+/** "ma•••@acme.example": enough to recognize the address, not to harvest it. */
+export const maskEmail = (email: string) => {
+  const [user = '', domain = ''] = email.split('@');
+  return `${user.slice(0, 2)}${'•'.repeat(Math.max(1, Math.min(3, user.length - 2)))}@${domain}`;
+};
+
+/**
+ * The code must be this version's, fresh, and right. A wrong code counts on
+ * its own connection: the signing transaction rolls back when it throws.
+ * Returns the masked address the code went to.
+ */
+async function checkSignCode(tx: DbTransaction, contractId: string, partyId: string, version: number, code: string | undefined, email: string) {
+  if (!code) throw contractError('EMAIL_CODE_REQUIRED', 422);
+  const [entry] = await tx
+    .select()
+    .from(contractSignCodes)
+    .where(and(eq(contractSignCodes.contractId, contractId), eq(contractSignCodes.partyId, partyId)))
+    .limit(1);
+  if (!entry || entry.version !== version || entry.expiresAt < new Date() || entry.tries >= CODE_TRIES) throw contractError('EMAIL_CODE_EXPIRED', 422);
+  if (entry.codeHash !== codeHash(contractId, partyId, code)) {
+    await db
+      .update(contractSignCodes)
+      .set({ tries: sql`${contractSignCodes.tries} + 1` })
+      .where(and(eq(contractSignCodes.contractId, contractId), eq(contractSignCodes.partyId, partyId)));
+    throw contractError('EMAIL_CODE_INVALID', 422);
+  }
+  await tx.delete(contractSignCodes).where(and(eq(contractSignCodes.contractId, contractId), eq(contractSignCodes.partyId, partyId)));
+  return maskEmail(email);
+}
+
+/** Emails a 6-digit code to the link's party, when it signs with one. One per minute; a new code replaces the last. */
+export async function requestSignCode(token: string, input: CodeRequestBody, viewerProfileId: string | null) {
+  const pending = await withToken(token, async (state, signer, row, tx) => {
+    const snapshot = assertSignable(state, signer, viewerProfileId, input.hash);
+    const party = snapshot.fields.parties.find((p) => p.id === signer!.partyId);
+    if (!party?.emailCode || !party.email) throw contractError('EMAIL_CODE_NOT_USED', 422);
+    if (signedBy(state.data).has(signer!.partyId)) throw contractError('INVALID_TRANSITION');
+    if (!features.email) throw contractError('EMAIL_UNAVAILABLE', 503);
+    const [last] = await tx
+      .select({ sentAt: contractSignCodes.sentAt })
+      .from(contractSignCodes)
+      .where(and(eq(contractSignCodes.contractId, row.id), eq(contractSignCodes.partyId, signer!.partyId)))
+      .limit(1);
+    if (last && Date.now() - last.sentAt.getTime() < CODE_RESEND_SECONDS * 1000) throw contractError('EMAIL_CODE_TOO_SOON', 429);
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const values = {
+      version: snapshot.version,
+      codeHash: codeHash(row.id, signer!.partyId, code),
+      tries: 0,
+      expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
+      sentAt: new Date(),
+    };
+    await tx
+      .insert(contractSignCodes)
+      .values({ contractId: row.id, partyId: signer!.partyId, ...values })
+      .onConflictDoUpdate({ target: [contractSignCodes.contractId, contractSignCodes.partyId], set: values });
+    return { code, to: party.email, title: snapshot.title, expiresAt: values.expiresAt.toISOString() };
+  });
+  const html = await renderSignCodeEmail({ code: pending.code, title: pending.title, expiresInMinutes: CODE_MINUTES });
+  try {
+    await sendEmailNow(pending.to, `Código para assinar: ${pending.title}`.slice(0, 200), html);
+  } catch (err) {
+    console.warn(`[contracts] sign code email failed: ${(err as Error).message}`);
+    throw contractError('EMAIL_UNAVAILABLE', 503);
+  }
+  return { email: maskEmail(pending.to), expiresAt: pending.expiresAt };
 }
 
 export function declineContract(token: string, input: DeclineBody, viewerProfileId: string | null) {
@@ -550,10 +652,46 @@ export async function contractsToSign(profileId: string): Promise<ContractToSign
   });
 }
 
+const MAX_STAMP_TRIES = 5;
+
+/**
+ * Asks the TSA to stamp a seal's record, after the seal's transaction. A TSA
+ * that fails does not hold the seal back: the next read of the seal tries
+ * again, up to MAX_STAMP_TRIES.
+ */
+export async function stampSeal(code: string): Promise<Timestamp | null> {
+  const [seal] = await db.select().from(contractSeals).where(eq(contractSeals.code, code)).limit(1);
+  if (!seal || seal.timestamp || seal.timestampTries >= MAX_STAMP_TRIES) return (seal?.timestamp as Timestamp | null) ?? null;
+  let result: Timestamp | null;
+  try {
+    result = await stamp(canonicalJson(seal.record));
+    if (!result) return null;
+  } catch (err) {
+    console.warn(`[contracts] timestamp for ${code} failed: ${(err as Error).message}`);
+    result = null;
+  }
+  await db
+    .update(contractSeals)
+    .set(result ? { timestamp: result } : { timestampTries: sql`${contractSeals.timestampTries} + 1` })
+    .where(and(eq(contractSeals.code, code), isNull(contractSeals.timestamp)));
+  return result;
+}
+
+function stampLater(code: string | undefined) {
+  if (code) void stampSeal(code).catch(() => {});
+}
+
 /** A seal by its code, checked against the platform's keys. */
 export async function getSeal(code: string): Promise<PublicSeal> {
   const [seal] = await db.select().from(contractSeals).where(eq(contractSeals.code, code.trim().toUpperCase())).limit(1);
   if (!seal) throw new NotFoundError('Seal not found');
   const record = seal.record as SealRecord;
-  return { record, keyId: seal.keyId, signature: seal.signature, valid: verifySeal(record, seal.keyId, seal.signature) };
+  if (!seal.timestamp) stampLater(seal.code);
+  return {
+    record,
+    keyId: seal.keyId,
+    signature: seal.signature,
+    valid: verifySeal(record, seal.keyId, seal.signature),
+    timestamp: (seal.timestamp as Timestamp | null) ?? null,
+  };
 }

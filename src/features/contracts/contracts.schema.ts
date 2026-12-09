@@ -1,4 +1,4 @@
-import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { boolean, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { documents } from '../documents/documents.schema';
 import { profiles } from '../profiles/profiles.schema';
 
@@ -92,7 +92,31 @@ export const contractSeals = pgTable(
     /** Ed25519 over the canonical JSON of `record`, base64url. */
     signature: text('signature').notNull(),
     keyId: text('key_id').notNull(),
+    /** RFC 3161 token over the record (see contracts.tsa.ts); null until a TSA answers. */
+    timestamp: jsonb('timestamp'),
+    timestampTries: integer('timestamp_tries').default(0).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('contract_seals_contract_idx').on(t.contractId)]
+);
+
+/**
+ * Codes sent by email to a party that must confirm it before signing. Kept out
+ * of `contracts.data` so a wrong guess counts even though signing rolls back.
+ */
+export const contractSignCodes = pgTable(
+  'contract_sign_codes',
+  {
+    contractId: text('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    partyId: text('party_id').notNull(),
+    version: integer('version').notNull(),
+    /** SHA-256 of the code; the code itself is only in the email. */
+    codeHash: text('code_hash').notNull(),
+    tries: integer('tries').default(0).notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    sentAt: timestamp('sent_at').defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.contractId, t.partyId] })]
 );
