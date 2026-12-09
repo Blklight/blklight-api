@@ -281,6 +281,13 @@
       "when": 1796846153338,
       "tag": "0043_contracts_app",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796848611154,
+      "tag": "0044_invoices_open",
+      "breakpoints": true
     }
   ]
 }

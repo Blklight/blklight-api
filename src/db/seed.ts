@@ -733,8 +733,8 @@ const platformAppsData = [
   { slug: 'publisher', name: 'Publisher', description: 'Write and publish articles, tutorials, and books' },
   { slug: 'reader', name: 'Reader', description: 'Highlight, annotate, and organize what you read' },
   { slug: 'dev-tools', name: 'Dev Tools', description: 'Code notes, sandboxed exercises, and technical tutorials' },
-  // Also created by migration 0029; invite-only while in beta.
-  { slug: 'invoices', name: 'Invoices', description: 'Branded quotes and invoices, clients and pending payments', accessMode: 'beta' },
+  // Also created by migration 0029; open since 0044.
+  { slug: 'invoices', name: 'Invoices', description: 'Branded quotes and invoices, clients and pending payments' },
   // Also created by migration 0043.
   { slug: 'contracts', name: 'Contracts & signatures', description: 'Contracts sent by link, signed and sealed' },
 ];
@@ -748,7 +748,7 @@ async function seedPlatformApps() {
       slug: app.slug,
       name: app.name,
       description: app.description,
-      accessMode: 'accessMode' in app ? app.accessMode : 'open',
+      accessMode: 'open',
       isActive: true,
       createdAt: new Date(),
     }).onConflictDoNothing({ target: platformApps.slug });
