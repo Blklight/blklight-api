@@ -354,6 +354,10 @@ describe('contracts API', () => {
 
     const quote = await quoteWithContract(sent.documentId);
     expect(quote.contractSnapshot.signature).toMatchObject({ name: 'Maria Cliente', via: 'link', version: 1 });
+    // The quote's copy carries the look and fields, so it reads like the contract link.
+    expect(quote.contractSnapshot.author.username).toBe(alice.username);
+    expect(quote.contractSnapshot.fields.parties.map((p: { role: string }) => p.role)).toEqual(['contractor', 'client']);
+    expect(quote.contractSnapshot.fields.parties[1].id).toBeTruthy();
     const approved = await call(null, 'POST', `/api/v1/public/invoices/${quote.publicToken}/decision`, { decision: 'approve', name: 'Maria', acceptContract: false });
     expect(approved.data.status).toBe('approved');
 

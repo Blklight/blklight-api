@@ -1,3 +1,4 @@
+import type { ContractFields } from '../contracts/contracts.types';
 // Shared with blklight.github.io/src/features/invoices/types.ts: keep both copies identical (same tests in tests/invoices).
 import type { Complexity, DiscountType, TaxMode } from "./invoices.calc";
 
@@ -119,6 +120,11 @@ export interface ContractSnapshot {
   title: string;
   /** TipTap JSON copied at send; rendered like a published document. Null until the API fills it. */
   content: unknown | null;
+  /** Paper style, author, organization and fields at send, so the copy reads like the contract's own link. Absent on invoices sent before. */
+  style?: Record<string, unknown> | null;
+  author?: { username: string; displayName: string | null };
+  organization?: { name: string } | null;
+  fields?: ContractFields;
   /** Set when the contract was already signed (link or external PDF) for exactly this copy; the client then skips "Li e aceito". */
   signature?: ContractSignatureRef | null;
 }
