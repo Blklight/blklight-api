@@ -91,6 +91,7 @@ const fields = (patch: Record<string, unknown> = {}) => ({
 
 let alice: Account;
 let carol: Account;
+let dave: Account;
 
 async function newContract(account: Account, text = 'Cláusula 1') {
   const doc = await call(account, 'POST', '/api/v1/documents', {
@@ -121,8 +122,11 @@ beforeAll(async () => {
   if (!contractType) await db.insert(documentTypes).values({ id: createId(), name: 'contract' });
   alice = await createAccount('alice');
   carol = await createAccount('carol');
+  dave = await createAccount('dave');
   const [invoicesApp] = await db.select().from(platformApps).where(eq(platformApps.slug, 'invoices')).limit(1);
   await db.insert(userApps).values({ id: createId(), profileId: alice.profileId, appId: invoicesApp!.id });
+  const [contractsApp] = await db.select().from(platformApps).where(eq(platformApps.slug, 'contracts')).limit(1);
+  for (const a of [alice, carol]) await db.insert(userApps).values({ id: createId(), profileId: a.profileId, appId: contractsApp!.id });
 });
 
 function pdfUpload(account: Account, documentId: string, body: string) {
@@ -162,6 +166,15 @@ afterAll(async () => {
 });
 
 describe('contracts API', () => {
+  it('gates authoring behind the app, but never signing', async () => {
+    const list = await call(dave, 'GET', '/api/v1/contracts');
+    expect(list.status).toBe(403);
+    expect(list.code).toBe('APP_NOT_ACTIVE');
+    const doc = await call(dave, 'POST', '/api/v1/documents', { title: 'Sem app', type: 'contract' });
+    expect(doc.status).toBe(403);
+    expect((await call(dave, 'GET', '/api/v1/contracts/to-sign')).status).toBe(200);
+  });
+
   it('stays out of the publisher: never published, left out of the list on request', async () => {
     const id = await newContract(alice);
     const pub = await call(alice, 'PATCH', `/api/v1/documents/${id}/publish`);

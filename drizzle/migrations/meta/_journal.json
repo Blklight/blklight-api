@@ -274,6 +274,13 @@
       "when": 1796827079748,
       "tag": "0042_contract_sign_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796846153338,
+      "tag": "0043_contracts_app",
+      "breakpoints": true
     }
   ]
 }

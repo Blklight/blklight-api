@@ -735,6 +735,8 @@ const platformAppsData = [
   { slug: 'dev-tools', name: 'Dev Tools', description: 'Code notes, sandboxed exercises, and technical tutorials' },
   // Also created by migration 0029; invite-only while in beta.
   { slug: 'invoices', name: 'Invoices', description: 'Branded quotes and invoices, clients and pending payments', accessMode: 'beta' },
+  // Also created by migration 0043.
+  { slug: 'contracts', name: 'Contracts & signatures', description: 'Contracts sent by link, signed and sealed' },
 ];
 
 async function seedPlatformApps() {
