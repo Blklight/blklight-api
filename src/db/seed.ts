@@ -21,6 +21,7 @@ interface CategoryInput {
   name: string;
   slug: string;
   description?: string;
+  /** Slug of the area (root category) it belongs to. */
   parentId?: string;
 }
 
@@ -33,128 +34,116 @@ const categoryData: CategoryInput[] = [
   // Technology (root)
   { name: 'Technology', slug: 'technology', description: 'All things tech' },
   // Technology subcategories
-  { name: 'Web Development', slug: 'web-development', parentId: '' },
-  { name: 'Mobile', slug: 'mobile', parentId: '' },
-  { name: 'Artificial Intelligence & ML', slug: 'ai-ml', parentId: '' },
-  { name: 'DevOps & Cloud', slug: 'devops-cloud', parentId: '' },
-  { name: 'Security & Cybersecurity', slug: 'security-cybersecurity', parentId: '' },
-  { name: 'Data Science & Analytics', slug: 'data-science-analytics', parentId: '' },
-  { name: 'Games & Game Development', slug: 'games-game-development', parentId: '' },
-  { name: 'Blockchain & Web3', slug: 'blockchain-web3', parentId: '' },
-  { name: 'Embedded Systems & IoT', slug: 'embedded-systems-iot', parentId: '' },
-  { name: 'Software Architecture', slug: 'software-architecture', parentId: '' },
-  { name: 'Open Source', slug: 'open-source', parentId: '' },
-  { name: 'Hardware & Electronics', slug: 'hardware-electronics', parentId: '' },
+  { name: 'Web Development', slug: 'web-development', parentId: 'technology' },
+  { name: 'Mobile', slug: 'mobile', parentId: 'technology' },
+  { name: 'Artificial Intelligence & ML', slug: 'ai-ml', parentId: 'technology' },
+  { name: 'DevOps & Cloud', slug: 'devops-cloud', parentId: 'technology' },
+  { name: 'Security & Cybersecurity', slug: 'security-cybersecurity', parentId: 'technology' },
+  { name: 'Data Science & Analytics', slug: 'data-science-analytics', parentId: 'technology' },
+  { name: 'Blockchain & Web3', slug: 'blockchain-web3', parentId: 'technology' },
+  { name: 'Embedded Systems & IoT', slug: 'embedded-systems-iot', parentId: 'technology' },
+  { name: 'Software Architecture', slug: 'software-architecture', parentId: 'technology' },
+  { name: 'Open Source', slug: 'open-source', parentId: 'technology' },
+  { name: 'Hardware & Electronics', slug: 'hardware-electronics', parentId: 'technology' },
 
   // Science (root)
   { name: 'Science', slug: 'science', description: 'Scientific exploration and discovery' },
   // Science subcategories
-  { name: 'Physics', slug: 'physics', parentId: '' },
-  { name: 'Chemistry', slug: 'chemistry', parentId: '' },
-  { name: 'Biology & Genetics', slug: 'biology-genetics', parentId: '' },
-  { name: 'Astronomy & Astrophysics', slug: 'astronomy-astrophysics', parentId: '' },
-  { name: 'Mathematics', slug: 'mathematics', parentId: '' },
-  { name: 'Neuroscience', slug: 'neuroscience', parentId: '' },
-  { name: 'Environmental Science', slug: 'environmental-science', parentId: '' },
-  { name: 'Materials Science', slug: 'materials-science', parentId: '' },
+  { name: 'Physics', slug: 'physics', parentId: 'science' },
+  { name: 'Chemistry', slug: 'chemistry', parentId: 'science' },
+  { name: 'Biology & Genetics', slug: 'biology-genetics', parentId: 'science' },
+  { name: 'Astronomy & Astrophysics', slug: 'astronomy-astrophysics', parentId: 'science' },
+  { name: 'Mathematics', slug: 'mathematics', parentId: 'science' },
+  { name: 'Neuroscience', slug: 'neuroscience', parentId: 'science' },
+  { name: 'Environmental Science', slug: 'environmental-science', parentId: 'science' },
+  { name: 'Materials Science', slug: 'materials-science', parentId: 'science' },
 
   // Art & Design (root)
   { name: 'Art & Design', slug: 'art-design', description: 'Creative and visual arts' },
   // Art & Design subcategories
-  { name: 'Graphic Design', slug: 'graphic-design', parentId: '' },
-  { name: 'Digital Illustration', slug: 'digital-illustration', parentId: '' },
-  { name: 'Photography', slug: 'photography', parentId: '' },
-  { name: 'UI/UX Design', slug: 'ui-ux-design', parentId: '' },
-  { name: 'Motion & Video', slug: 'motion-video', parentId: '' },
-  { name: 'Architecture & Urban Planning', slug: 'architecture-urban-planning', parentId: '' },
-  { name: 'Fashion & Style', slug: 'fashion-style', parentId: '' },
-  { name: 'Generative Art & NFT', slug: 'generative-art-nft', parentId: '' },
+  { name: 'Graphic Design', slug: 'graphic-design', parentId: 'art-design' },
+  { name: 'Digital Illustration', slug: 'digital-illustration', parentId: 'art-design' },
+  { name: 'Photography', slug: 'photography', parentId: 'art-design' },
+  { name: 'UI/UX Design', slug: 'ui-ux-design', parentId: 'art-design' },
+  { name: 'Motion & Video', slug: 'motion-video', parentId: 'art-design' },
+  { name: 'Architecture & Urban Planning', slug: 'architecture-urban-planning', parentId: 'art-design' },
+  { name: 'Fashion & Style', slug: 'fashion-style', parentId: 'art-design' },
+  { name: 'Generative Art & NFT', slug: 'generative-art-nft', parentId: 'art-design' },
 
   // Business (root)
   { name: 'Business', slug: 'business', description: 'Business, entrepreneurship, and finance' },
   // Business subcategories
-  { name: 'Entrepreneurship', slug: 'entrepreneurship', parentId: '' },
-  { name: 'Marketing & Growth', slug: 'marketing-growth', parentId: '' },
-  { name: 'Finance & Investments', slug: 'finance-investments', parentId: '' },
-  { name: 'Management & Leadership', slug: 'management-leadership', parentId: '' },
-  { name: 'Product & UX Research', slug: 'product-ux-research', parentId: '' },
-  { name: 'Sales & CRM', slug: 'sales-crm', parentId: '' },
-  { name: 'Startups & Innovation', slug: 'startups-innovation', parentId: '' },
+  { name: 'Entrepreneurship', slug: 'entrepreneurship', parentId: 'business' },
+  { name: 'Marketing & Growth', slug: 'marketing-growth', parentId: 'business' },
+  { name: 'Finance & Investments', slug: 'finance-investments', parentId: 'business' },
+  { name: 'Management & Leadership', slug: 'management-leadership', parentId: 'business' },
+  { name: 'Product & UX Research', slug: 'product-ux-research', parentId: 'business' },
+  { name: 'Sales & CRM', slug: 'sales-crm', parentId: 'business' },
+  { name: 'Startups & Innovation', slug: 'startups-innovation', parentId: 'business' },
 
   // Health (root)
   { name: 'Health', slug: 'health', description: 'Health, wellness, and medicine' },
   // Health subcategories
-  { name: 'Mental Health', slug: 'mental-health', parentId: '' },
-  { name: 'Nutrition & Food', slug: 'nutrition-food', parentId: '' },
-  { name: 'Fitness & Sports', slug: 'fitness-sports', parentId: '' },
-  { name: 'Medicine & Diagnosis', slug: 'medicine-diagnosis', parentId: '' },
-  { name: 'Wellness & Mindfulness', slug: 'wellness-mindfulness', parentId: '' },
-  { name: 'Digital Health', slug: 'digital-health', parentId: '' },
+  { name: 'Mental Health', slug: 'mental-health', parentId: 'health' },
+  { name: 'Nutrition & Food', slug: 'nutrition-food', parentId: 'health' },
+  { name: 'Fitness & Sports', slug: 'fitness-sports', parentId: 'health' },
+  { name: 'Medicine & Diagnosis', slug: 'medicine-diagnosis', parentId: 'health' },
+  { name: 'Wellness & Mindfulness', slug: 'wellness-mindfulness', parentId: 'health' },
+  { name: 'Digital Health', slug: 'digital-health', parentId: 'health' },
 
   // Education (root)
   { name: 'Education', slug: 'education', description: 'Teaching, learning, and development' },
   // Education subcategories
-  { name: 'Teaching Methodologies', slug: 'teaching-methodologies', parentId: '' },
-  { name: 'Educational Technology', slug: 'educational-technology', parentId: '' },
-  { name: 'Career & Development', slug: 'career-development', parentId: '' },
-  { name: 'Languages', slug: 'languages', parentId: '' },
-  { name: 'Early Childhood Education', slug: 'early-childhood-education', parentId: '' },
-  { name: 'Higher Education', slug: 'higher-education', parentId: '' },
+  { name: 'Teaching Methodologies', slug: 'teaching-methodologies', parentId: 'education' },
+  { name: 'Educational Technology', slug: 'educational-technology', parentId: 'education' },
+  { name: 'Career & Development', slug: 'career-development', parentId: 'education' },
+  { name: 'Languages', slug: 'languages', parentId: 'education' },
+  { name: 'Early Childhood Education', slug: 'early-childhood-education', parentId: 'education' },
+  { name: 'Higher Education', slug: 'higher-education', parentId: 'education' },
 
   // Humanities (root)
   { name: 'Humanities', slug: 'humanities', description: 'Human society, culture, and thought' },
   // Humanities subcategories
-  { name: 'History', slug: 'history', parentId: '' },
-  { name: 'Philosophy', slug: 'philosophy', parentId: '' },
-  { name: 'Literature & Writing', slug: 'literature-writing', parentId: '' },
-  { name: 'Sociology & Politics', slug: 'sociology-politics', parentId: '' },
-  { name: 'Psychology', slug: 'psychology', parentId: '' },
-  { name: 'Anthropology', slug: 'anthropology', parentId: '' },
-  { name: 'Law & Justice', slug: 'law-justice', parentId: '' },
-  { name: 'Economics & Society', slug: 'economics-society', parentId: '' },
+  { name: 'History', slug: 'history', parentId: 'humanities' },
+  { name: 'Philosophy', slug: 'philosophy', parentId: 'humanities' },
+  { name: 'Literature & Writing', slug: 'literature-writing', parentId: 'humanities' },
+  { name: 'Sociology & Politics', slug: 'sociology-politics', parentId: 'humanities' },
+  { name: 'Psychology', slug: 'psychology', parentId: 'humanities' },
+  { name: 'Anthropology', slug: 'anthropology', parentId: 'humanities' },
+  { name: 'Law & Justice', slug: 'law-justice', parentId: 'humanities' },
+  { name: 'Economics & Society', slug: 'economics-society', parentId: 'humanities' },
 
   // Entertainment (root)
   { name: 'Entertainment', slug: 'entertainment', description: 'Movies, music, games, and more' },
   // Entertainment subcategories
-  { name: 'Anime', slug: 'anime', parentId: '' },
-  { name: 'Manga', slug: 'manga', parentId: '' },
-  { name: 'Movies & TV Shows', slug: 'movies-tv-shows', parentId: '' },
-  { name: 'Music & Audio', slug: 'music-audio', parentId: '' },
-  { name: 'Comics & Graphic Novels', slug: 'comics-graphic-novels', parentId: '' },
-  { name: 'Gaming & eSports', slug: 'gaming-esports', parentId: '' },
-  { name: 'Podcasts', slug: 'podcasts', parentId: '' },
-  { name: 'Books & Reading', slug: 'books-reading', parentId: '' },
+  { name: 'Anime & Manga', slug: 'anime', parentId: 'entertainment' },
+  { name: 'Games', slug: 'games-game-development', parentId: 'entertainment' },
+  { name: 'Movies & TV Shows', slug: 'movies-tv-shows', parentId: 'entertainment' },
+  { name: 'Music & Audio', slug: 'music-audio', parentId: 'entertainment' },
+  { name: 'Comics & Graphic Novels', slug: 'comics-graphic-novels', parentId: 'entertainment' },
+  { name: 'Podcasts', slug: 'podcasts', parentId: 'entertainment' },
 
   // Food & Gastronomy (root)
   { name: 'Food & Gastronomy', slug: 'food-gastronomy', description: 'Cooking, recipes, and culinary arts' },
   // Food & Gastronomy subcategories
-  { name: 'Recipes', slug: 'recipes', parentId: '' },
-  { name: 'International Cuisine', slug: 'international-cuisine', parentId: '' },
-  { name: 'Drinks & Mixology', slug: 'drinks-mixology', parentId: '' },
-  { name: 'Food Culture', slug: 'food-culture', parentId: '' },
+  { name: 'Recipes', slug: 'recipes', parentId: 'food-gastronomy' },
+  { name: 'International Cuisine', slug: 'international-cuisine', parentId: 'food-gastronomy' },
+  { name: 'Drinks & Mixology', slug: 'drinks-mixology', parentId: 'food-gastronomy' },
 
   // Travel & Culture (root)
   { name: 'Travel & Culture', slug: 'travel-culture', description: 'Travel, culture, and lifestyle' },
   // Travel & Culture subcategories
-  { name: 'Destinations', slug: 'destinations', parentId: '' },
-  { name: 'Local Culture', slug: 'local-culture', parentId: '' },
-  { name: 'Travel Tips', slug: 'travel-tips', parentId: '' },
-  { name: 'Digital Nomadism', slug: 'digital-nomadism', parentId: '' },
+  { name: 'Travel Tips', slug: 'travel-tips', parentId: 'travel-culture' },
 
   // Sustainability (root)
   { name: 'Sustainability', slug: 'sustainability', description: 'Environment and sustainable living' },
   // Sustainability subcategories
-  { name: 'Environment', slug: 'environment', parentId: '' },
-  { name: 'Renewable Energy', slug: 'renewable-energy', parentId: '' },
-  { name: 'Recycling & Conscious Consumption', slug: 'recycling-conscious-consumption', parentId: '' },
-  { name: 'Biodiversity', slug: 'biodiversity', parentId: '' },
-  { name: 'Agriculture & Permaculture', slug: 'agriculture-permaculture', parentId: '' },
+  { name: 'Environment', slug: 'environment', parentId: 'sustainability' },
+  { name: 'Renewable Energy', slug: 'renewable-energy', parentId: 'sustainability' },
+  { name: 'Agriculture & Permaculture', slug: 'agriculture-permaculture', parentId: 'sustainability' },
 
   // Adult (root)
   { name: 'Adult', slug: 'adult', description: 'Adult content and fiction' },
-  // Adult subcategories
-  { name: 'Adult Fiction', slug: 'adult-fiction', parentId: '' },
-  { name: 'Adult Content', slug: 'adult-content', parentId: '' },
 ];
 
 const tagData: TagInput[] = [
@@ -691,7 +680,7 @@ async function seedCategories() {
       name: cat.name,
       slug: cat.slug,
       description: cat.description ?? null,
-      parentId: cat.parentId ?? null,
+      parentId: null,
     }).onConflictDoNothing({ target: categories.slug });
   }
 

@@ -41,6 +41,7 @@ export const documentStyles = pgTable('document_styles', {
   paperStyle: jsonb('paper_style'),
   paperTexture: jsonb('paper_texture'),
   coverSettings: jsonb('cover_settings'),
+  cardSettings: jsonb('card_settings'),
   documentHeader: jsonb('document_header'),
   documentFooter: jsonb('document_footer'),
   documentSignature: jsonb('document_signature'),

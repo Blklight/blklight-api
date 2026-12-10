@@ -580,17 +580,19 @@ describe('document lifecycle (integration)', () => {
     expect(body.data.total).toBe(0);
   });
 
-  it('feed cards carry the design preview (typography, paper, texture and cover)', async () => {
+  it('feed cards carry the design preview (typography, paper, texture, cover and card)', async () => {
     const account = await createAccount('feedstyle');
     const { id } = await createDraft(account, `${PREFIX}Styled`);
     const paperStyle = { bg: '#f4e9d8', text: '#3b2f2f' };
     const paperTexture = { type: 'dots', size: 18, opacity: 0.4 };
     const coverSettings = { filter: 'riso', filterHoverBehavior: 'remove' };
+    const cardSettings = { model: 'hud', textures: ['grain'] };
     await api(account, 'PATCH', `/api/v1/documents/${id}`, {
       typography: 'serif',
       paperStyle,
       paperTexture,
       coverSettings,
+      cardSettings,
     });
     await api(account, 'PATCH', `/api/v1/documents/${id}/publish`);
 
@@ -600,7 +602,7 @@ describe('document lifecycle (integration)', () => {
       data: { items: { id: string; style: Record<string, unknown> | null }[] };
     };
     const card = body.data.items.find((item) => item.id === id);
-    expect(card?.style).toEqual({ typography: 'serif', paperStyle, paperTexture, coverSettings });
+    expect(card?.style).toEqual({ typography: 'serif', paperStyle, paperTexture, coverSettings, cardSettings });
   });
 });
 
@@ -882,6 +884,19 @@ describe('document tags', () => {
     expect(read.statusCode).toBe(200);
     const body = read.json() as { data: { tags: { name: string }[] } };
     expect(body.data.tags.map((tag) => tag.name).sort()).toEqual([tagA, tagB].sort());
+  });
+
+  it('suggests only tags some document uses', async () => {
+    const account = await createAccount('tagp');
+    const unused = `${SUB.tags}unused`;
+    createdTagNames.push(unused);
+    await db.insert(tags).values({ id: createId(), name: unused, slug: unused });
+
+    const res = await api(account, 'GET', '/api/v1/tags/popular?limit=50');
+    expect(res.statusCode).toBe(200);
+    const list = (res.json() as { data: { name: string; documentCount: number }[] }).data;
+    expect(list.map((tag) => tag.name)).not.toContain(unused);
+    expect(list.every((tag) => tag.documentCount > 0)).toBe(true);
   });
 
   it('rejects more than five tags with a validation error', async () => {

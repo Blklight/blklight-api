@@ -6,6 +6,7 @@ const styleFields = {
   paperStyle: z.record(z.string(), z.unknown()).nullable().optional(),
   paperTexture: z.record(z.string(), z.unknown()).nullable().optional(),
   coverSettings: z.record(z.string(), z.unknown()).nullable().optional(),
+  cardSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   documentHeader: z.record(z.string(), z.unknown()).nullable().optional(),
   documentFooter: z.record(z.string(), z.unknown()).nullable().optional(),
   documentSignature: z.record(z.string(), z.unknown()).nullable().optional(),
