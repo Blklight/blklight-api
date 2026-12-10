@@ -580,15 +580,17 @@ describe('document lifecycle (integration)', () => {
     expect(body.data.total).toBe(0);
   });
 
-  it('feed cards carry the design preview (typography, paper style and texture)', async () => {
+  it('feed cards carry the design preview (typography, paper, texture and cover)', async () => {
     const account = await createAccount('feedstyle');
     const { id } = await createDraft(account, `${PREFIX}Styled`);
     const paperStyle = { bg: '#f4e9d8', text: '#3b2f2f' };
     const paperTexture = { type: 'dots', size: 18, opacity: 0.4 };
+    const coverSettings = { filter: 'riso', filterHoverBehavior: 'remove' };
     await api(account, 'PATCH', `/api/v1/documents/${id}`, {
       typography: 'serif',
       paperStyle,
       paperTexture,
+      coverSettings,
     });
     await api(account, 'PATCH', `/api/v1/documents/${id}/publish`);
 
@@ -598,7 +600,7 @@ describe('document lifecycle (integration)', () => {
       data: { items: { id: string; style: Record<string, unknown> | null }[] };
     };
     const card = body.data.items.find((item) => item.id === id);
-    expect(card?.style).toEqual({ typography: 'serif', paperStyle, paperTexture });
+    expect(card?.style).toEqual({ typography: 'serif', paperStyle, paperTexture, coverSettings });
   });
 });
 

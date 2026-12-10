@@ -108,6 +108,7 @@ export const DOCUMENT_CARD_SCHEMA = {
         typography: { type: 'string' },
         paperStyle: { type: ['object', 'null'], additionalProperties: true },
         paperTexture: { type: ['object', 'null'], additionalProperties: true },
+        coverSettings: { type: ['object', 'null'], additionalProperties: true },
       },
     },
   },

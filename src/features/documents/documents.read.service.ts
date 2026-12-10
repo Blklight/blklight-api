@@ -134,6 +134,7 @@ export interface DocumentCard {
     typography: string;
     paperStyle: Record<string, unknown> | null;
     paperTexture: Record<string, unknown> | null;
+    coverSettings: Record<string, unknown> | null;
   } | null;
 }
 
@@ -337,6 +338,7 @@ async function runDocumentFeed(options: {
       styleTypography: documentStyles.typography,
       stylePaperStyle: documentStyles.paperStyle,
       stylePaperTexture: documentStyles.paperTexture,
+      styleCoverSettings: documentStyles.coverSettings,
     })
     .from(documents)
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
@@ -411,6 +413,7 @@ async function runDocumentFeed(options: {
             typography: r.styleTypography,
             paperStyle: (r.stylePaperStyle as Record<string, unknown> | null) ?? null,
             paperTexture: (r.stylePaperTexture as Record<string, unknown> | null) ?? null,
+            coverSettings: (r.styleCoverSettings as Record<string, unknown> | null) ?? null,
           }
         : null,
     };
