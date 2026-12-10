@@ -135,6 +135,7 @@ export interface DocumentCard {
     paperStyle: Record<string, unknown> | null;
     paperTexture: Record<string, unknown> | null;
     coverSettings: Record<string, unknown> | null;
+    cardSettings: Record<string, unknown> | null;
   } | null;
 }
 
@@ -171,6 +172,7 @@ export interface DocumentFull {
     paperStyle: Record<string, unknown> | null;
     paperTexture: Record<string, unknown> | null;
     coverSettings: Record<string, unknown> | null;
+    cardSettings: Record<string, unknown> | null;
     documentHeader: Record<string, unknown> | null;
     documentFooter: Record<string, unknown> | null;
     documentSignature: Record<string, unknown> | null;
@@ -339,6 +341,7 @@ async function runDocumentFeed(options: {
       stylePaperStyle: documentStyles.paperStyle,
       stylePaperTexture: documentStyles.paperTexture,
       styleCoverSettings: documentStyles.coverSettings,
+      styleCardSettings: documentStyles.cardSettings,
     })
     .from(documents)
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
@@ -414,6 +417,7 @@ async function runDocumentFeed(options: {
             paperStyle: (r.stylePaperStyle as Record<string, unknown> | null) ?? null,
             paperTexture: (r.stylePaperTexture as Record<string, unknown> | null) ?? null,
             coverSettings: (r.styleCoverSettings as Record<string, unknown> | null) ?? null,
+            cardSettings: (r.styleCardSettings as Record<string, unknown> | null) ?? null,
           }
         : null,
     };
@@ -517,6 +521,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
     paperStyle: null,
     paperTexture: null,
     coverSettings: null,
+    cardSettings: null,
     documentHeader: null,
     documentFooter: null,
     documentSignature: null,
@@ -542,6 +547,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
       paperStyle: style.paperStyle as Record<string, unknown> | null,
       paperTexture: style.paperTexture as Record<string, unknown> | null,
       coverSettings: style.coverSettings as Record<string, unknown> | null,
+      cardSettings: style.cardSettings as Record<string, unknown> | null,
       documentHeader: style.documentHeader as Record<string, unknown> | null,
       documentFooter: style.documentFooter as Record<string, unknown> | null,
       documentSignature: style.documentSignature as Record<string, unknown> | null,

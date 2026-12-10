@@ -41,6 +41,7 @@ export interface DocumentWithStyle {
     paperStyle: Record<string, unknown> | null;
     paperTexture: Record<string, unknown> | null;
     coverSettings: Record<string, unknown> | null;
+    cardSettings: Record<string, unknown> | null;
     documentHeader: Record<string, unknown> | null;
     documentFooter: Record<string, unknown> | null;
     documentSignature: Record<string, unknown> | null;
@@ -108,6 +109,7 @@ function getDefaultStyles(typeName: string): Partial<NewDocumentStyle> {
     paperStyle: null,
     paperTexture: null,
     coverSettings: null,
+    cardSettings: null,
     documentHeader: null,
     documentFooter: null,
     documentSignature: null,
@@ -237,6 +239,7 @@ export async function createDocument(
       paperStyle: data.paperStyle !== undefined ? data.paperStyle : (defaultStyles.paperStyle ?? null),
       paperTexture: data.paperTexture !== undefined ? data.paperTexture : (defaultStyles.paperTexture ?? null),
       coverSettings: data.coverSettings !== undefined ? data.coverSettings : (defaultStyles.coverSettings ?? null),
+      cardSettings: data.cardSettings !== undefined ? data.cardSettings : (defaultStyles.cardSettings ?? null),
       documentHeader: data.documentHeader !== undefined ? data.documentHeader : (defaultStyles.documentHeader ?? null),
       documentFooter: data.documentFooter !== undefined ? data.documentFooter : (defaultStyles.documentFooter ?? null),
       documentSignature: data.documentSignature !== undefined ? data.documentSignature : (defaultStyles.documentSignature ?? null),
@@ -354,6 +357,9 @@ export async function updateDocument(
   }
   if (data.coverSettings !== undefined) {
     styleUpdates.coverSettings = data.coverSettings;
+  }
+  if (data.cardSettings !== undefined) {
+    styleUpdates.cardSettings = data.cardSettings;
   }
   if (data.documentHeader !== undefined) {
     styleUpdates.documentHeader = data.documentHeader;
@@ -569,6 +575,7 @@ async function getDocumentStyleMap(documentId: string): Promise<DocumentWithStyl
     paperStyle: null,
     paperTexture: null,
     coverSettings: null,
+    cardSettings: null,
     documentHeader: null,
     documentFooter: null,
     documentSignature: null,
@@ -579,6 +586,7 @@ async function getDocumentStyleMap(documentId: string): Promise<DocumentWithStyl
     paperStyle: style.paperStyle as Record<string, unknown> | null,
     paperTexture: style.paperTexture as Record<string, unknown> | null,
     coverSettings: style.coverSettings as Record<string, unknown> | null,
+    cardSettings: style.cardSettings as Record<string, unknown> | null,
     documentHeader: style.documentHeader as Record<string, unknown> | null,
     documentFooter: style.documentFooter as Record<string, unknown> | null,
     documentSignature: style.documentSignature as Record<string, unknown> | null,
