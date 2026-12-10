@@ -886,6 +886,19 @@ describe('document tags', () => {
     expect(body.data.tags.map((tag) => tag.name).sort()).toEqual([tagA, tagB].sort());
   });
 
+  it('suggests only tags some document uses', async () => {
+    const account = await createAccount('tagp');
+    const unused = `${SUB.tags}unused`;
+    createdTagNames.push(unused);
+    await db.insert(tags).values({ id: createId(), name: unused, slug: unused });
+
+    const res = await api(account, 'GET', '/api/v1/tags/popular?limit=50');
+    expect(res.statusCode).toBe(200);
+    const list = (res.json() as { data: { name: string; documentCount: number }[] }).data;
+    expect(list.map((tag) => tag.name)).not.toContain(unused);
+    expect(list.every((tag) => tag.documentCount > 0)).toBe(true);
+  });
+
   it('rejects more than five tags with a validation error', async () => {
     const account = await createAccount('tagf');
     const many = Array.from({ length: 6 }, (_, index) => `${SUB.tags}t${index + 1}`);

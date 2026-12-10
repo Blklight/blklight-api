@@ -1,4 +1,4 @@
-import { eq, and, count, desc } from 'drizzle-orm';
+import { eq, and, count, desc, gt } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db, type DbTransaction } from '../../db/index';
 import { tags, documentTags, Tag } from './tags.schema';
@@ -146,6 +146,8 @@ export async function getPopularTags(limit: number = 20): Promise<(Tag & { docum
     .from(tags)
     .leftJoin(documentTags, eq(tags.id, documentTags.tagId))
     .groupBy(tags.id)
+    // Only tags someone used: seeded vocabulary with no documents is not a suggestion.
+    .having(gt(count(documentTags.tagId), 0))
     .orderBy(desc(count(documentTags.tagId)), desc(tags.createdAt))
     .limit(safeLimit);
 
