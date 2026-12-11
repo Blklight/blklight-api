@@ -344,7 +344,7 @@ export async function getFollowers(
     .where(eq(profiles.id, targetProfileId))
     .limit(1);
 
-  if (targetProfile?.isPrivate && viewerProfileId) {
+  if (targetProfile?.isPrivate && viewerProfileId && viewerProfileId !== targetProfileId) {
     const followStatus = await getFollowStatus(viewerProfileId, targetProfileId);
     if (followStatus !== 'accepted') {
       return { hidden: true, items: [], count: 0 };
@@ -417,7 +417,7 @@ export async function getFollowing(
     .where(eq(profiles.id, targetProfileId))
     .limit(1);
 
-  if (targetProfile?.isPrivate && viewerProfileId) {
+  if (targetProfile?.isPrivate && viewerProfileId && viewerProfileId !== targetProfileId) {
     const followStatus = await getFollowStatus(viewerProfileId, targetProfileId);
     if (followStatus !== 'accepted') {
       return { hidden: true, items: [], count: 0 };

@@ -4,7 +4,7 @@ import { users, sessions } from '../auth/auth.schema';
 import { profiles } from './profiles.schema';
 import { NotFoundError, ConflictError } from '../../utils/errors';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
-import { getFollowStatus } from '../follows/follows.service';
+import { getFollowCounts, getFollowStatus } from '../follows/follows.service';
 import { matchUsername, normalizeUsername } from '../../utils/username';
 import type { UpdateProfileInput } from './profiles.zod';
 
@@ -19,6 +19,9 @@ export interface PublicProfile {
   isPrivate: boolean;
   isFollowing: boolean | null;
   followStatus: 'accepted' | 'pending' | 'rejected' | null;
+  isSelf: boolean;
+  followersCount: number;
+  followingCount: number;
 }
 
 export interface FullProfile {
@@ -93,32 +96,24 @@ export async function getPublicProfile(
     isFollowing = followStatus === 'accepted';
   }
 
-  if (profile.isPrivate && followStatus !== 'accepted') {
-    return {
-      username: profile.username,
-      displayName: profile.displayName,
-      bio: null,
-      bioPrivate: profile.bioPrivate,
-      avatarUrl: profile.avatarUrl,
-      socialLinks: null,
-      createdAt: new Date(0),
-      isPrivate: profile.isPrivate,
-      isFollowing,
-      followStatus,
-    };
-  }
+  const isSelf = viewerProfileId === profile.id;
+  const canSeeAll = !profile.isPrivate || followStatus === 'accepted' || isSelf;
+  const counts = await getFollowCounts(profile.id);
 
   return {
     username: profile.username,
     displayName: profile.displayName,
-    bio: profile.bio,
-    bioPrivate: profile.bioPrivate,
+    bio: canSeeAll ? profile.bio : null,
+    // The follower-only bio never leaves the server for anyone else.
+    bioPrivate: isSelf || followStatus === 'accepted' ? profile.bioPrivate : null,
     avatarUrl: profile.avatarUrl,
-    socialLinks: profile.socialLinks as Record<string, unknown> | null,
-    createdAt: profile.createdAt,
+    socialLinks: canSeeAll ? (profile.socialLinks as Record<string, unknown> | null) : null,
+    createdAt: canSeeAll ? profile.createdAt : new Date(0),
     isPrivate: profile.isPrivate,
     isFollowing,
     followStatus,
+    isSelf,
+    ...counts,
   };
 }
 
