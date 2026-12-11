@@ -19,7 +19,7 @@ import { sendVerificationEmail } from '../email/email.service';
 import { features } from '../../config/features';
 import { matchUsername, normalizeUsername } from '../../utils/username';
 import type { FastifyReply } from 'fastify';
-import type { AuthSession } from './auth.zod';
+import { passwordSchema, type AuthSession } from './auth.zod';
 
 export interface RegisterUserResult {
   user: User;
@@ -647,4 +647,53 @@ export async function logout(refreshToken: string): Promise<void> {
   }
 
   await db.delete(sessions).where(eq(sessions.familyId, sessionRows[0]!.familyId));
+}
+
+/**
+ * Change (or set, for an OAuth-only account) the password of a signed-in user.
+ * The current password is required whenever the account already has one.
+ * Every other session is revoked; the session holding `keepRefreshToken`
+ * (the caller's own, when the cookie came along) stays signed in.
+ */
+export async function changePassword(
+  userId: string,
+  currentPassword: string | undefined,
+  newPassword: string,
+  keepRefreshToken?: string
+): Promise<void> {
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) throw new NotFoundError('User not found');
+
+  if (user.passwordHash !== null) {
+    const valid = currentPassword && user.salt
+      ? await verifyPassword(currentPassword, user.passwordHash, user.salt)
+      : false;
+    if (!valid) throw new ValidationError('Current password is incorrect');
+  }
+
+  const policy = passwordSchema.max(128).safeParse(newPassword);
+  if (!policy.success) {
+    throw new ValidationError(policy.error.issues[0]?.message ?? 'Invalid password');
+  }
+
+  const { hash, salt } = await hashPassword(newPassword);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ passwordHash: hash, salt, updatedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    const [current] = keepRefreshToken
+      ? await tx
+          .select({ familyId: sessions.familyId })
+          .from(sessions)
+          .where(and(eq(sessions.userId, userId), eq(sessions.refreshToken, hashRefreshToken(keepRefreshToken))))
+          .limit(1)
+      : [];
+
+    await tx
+      .delete(sessions)
+      .where(current ? and(eq(sessions.userId, userId), ne(sessions.familyId, current.familyId)) : eq(sessions.userId, userId));
+  });
 }

@@ -71,3 +71,9 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type AuthSession = z.infer<typeof authSessionSchema>;
 export type AuthSessionUser = z.infer<typeof authSessionUserSchema>;
 export type AuthSessionProfile = z.infer<typeof authSessionProfileSchema>;
+
+// The full password policy is applied by changePassword (same rule as register).
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().max(128).optional(),
+  newPassword: z.string().min(8).max(128),
+});

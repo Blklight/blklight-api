@@ -84,7 +84,7 @@ export default async function oauthRoutes(app: FastifyInstance) {
     }, async (request: FastifyRequest, reply: FastifyReply) => {
       requireFeature('oauth');
       if (!peekLinkIntent(request.cookies[LINK_COOKIE], provider)) {
-        return reply.redirect(frontend('/settings/account?error=link_expired'));
+        return reply.redirect(frontend('/account/security?error=link_expired'));
       }
       const uri = await client(app).generateAuthorizationUri(request, reply);
       return reply.redirect(uri);
@@ -99,7 +99,7 @@ export default async function oauthRoutes(app: FastifyInstance) {
 
       const intentId = request.cookies[LINK_COOKIE];
       const linking = intentId !== undefined;
-      const errorBase = linking ? '/settings/account?error=' : '/login?error=';
+      const errorBase = linking ? '/account/security?error=' : '/login?error=';
       if (linking) reply.clearCookie(LINK_COOKIE, linkCookieOptions());
 
       let profile: OAuthUser;
@@ -119,17 +119,17 @@ export default async function oauthRoutes(app: FastifyInstance) {
       if (linking) {
         const userId = consumeLinkIntent(intentId, provider);
         if (!userId) {
-          return reply.redirect(frontend('/settings/account?error=link_expired'));
+          return reply.redirect(frontend('/account/security?error=link_expired'));
         }
         try {
           await handleOAuthLink(userId, provider, profile.id);
         } catch (error) {
           if (error instanceof ConflictError) {
-            return reply.redirect(frontend('/settings/account?error=already_linked'));
+            return reply.redirect(frontend('/account/security?error=already_linked'));
           }
           throw error;
         }
-        return reply.redirect(frontend(`/settings/account?linked=${provider}`));
+        return reply.redirect(frontend(`/account/security?linked=${provider}`));
       }
 
       let result: Awaited<ReturnType<typeof handleOAuthLogin>>;
