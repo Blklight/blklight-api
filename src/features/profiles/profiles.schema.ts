@@ -9,6 +9,7 @@ export const profiles = pgTable('profiles', {
   bio: text('bio'),
   bioPrivate: text('bio_private'),
   avatarUrl: text('avatar_url'),
+  coverUrl: text('cover_url'),
   socialLinks: jsonb('social_links'),
   isPrivate: boolean('is_private').default(false).notNull(),
   deletedAt: timestamp('deleted_at'),

@@ -65,17 +65,18 @@ afterAll(async () => {
 });
 
 describe('GET /profiles/:username on a private profile', () => {
-  it('hides both bios from strangers, shows them to the owner and to accepted followers', async () => {
+  it('hides both bios and the cover from strangers, shows them to the owner and to accepted followers', async () => {
     const owner = await account('owner');
     const fan = await account('fan');
-    await send('PATCH', '/api/v1/profiles/me', owner.token, { bio: 'public', bioPrivate: 'secret', isPrivate: true });
+    await send('PATCH', '/api/v1/profiles/me', owner.token, { bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', isPrivate: true });
     const url = `/api/v1/profiles/${owner.username}`;
 
     const stranger = (await get(url)).json().data;
-    expect(stranger).toMatchObject({ bio: null, bioPrivate: null, isSelf: false, followersCount: 0 });
+    expect(stranger).toMatchObject({ bio: null, bioPrivate: null, coverUrl: null, isSelf: false, followersCount: 0 });
 
     const self = (await get(url, owner.token)).json().data;
-    expect(self).toMatchObject({ bio: 'public', bioPrivate: 'secret', isSelf: true });
+    expect(self).toMatchObject({ bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', isSelf: true });
+    expect((await get('/api/v1/profiles/me', owner.token)).json().data.coverUrl).toBe('https://example.test/cover.webp');
     expect((await get(`${url}/followers`, owner.token)).json().data.hidden).toBeUndefined();
 
     await send('POST', `${url}/follow`, fan.token);

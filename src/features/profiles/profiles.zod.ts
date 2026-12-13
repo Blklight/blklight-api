@@ -15,6 +15,7 @@ export const updateProfileSchema = z.object({
   bio: z.string().max(300).nullable().optional(),
   bioPrivate: z.string().max(150).nullable().optional(),
   avatarUrl: httpUrlSchema().nullable().optional(),
+  coverUrl: httpUrlSchema().nullable().optional(),
   socialLinks: socialLinksSchema,
   isPrivate: z.boolean().optional(),
 });

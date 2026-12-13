@@ -14,6 +14,7 @@ export interface PublicProfile {
   bio: string | null;
   bioPrivate: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
   socialLinks: Record<string, unknown> | null;
   createdAt: Date;
   isPrivate: boolean;
@@ -30,6 +31,7 @@ export interface FullProfile {
   bio: string | null;
   bioPrivate: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
   socialLinks: Record<string, unknown> | null;
   createdAt: Date;
   isPrivate: boolean;
@@ -59,6 +61,7 @@ export async function getPublicProfile(
       bio: profiles.bio,
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
+      coverUrl: profiles.coverUrl,
       socialLinks: profiles.socialLinks,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
@@ -107,6 +110,7 @@ export async function getPublicProfile(
     // The follower-only bio never leaves the server for anyone else.
     bioPrivate: isSelf || followStatus === 'accepted' ? profile.bioPrivate : null,
     avatarUrl: profile.avatarUrl,
+    coverUrl: canSeeAll ? profile.coverUrl : null,
     socialLinks: canSeeAll ? (profile.socialLinks as Record<string, unknown> | null) : null,
     createdAt: canSeeAll ? profile.createdAt : new Date(0),
     isPrivate: profile.isPrivate,
@@ -131,6 +135,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
       bio: profiles.bio,
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
+      coverUrl: profiles.coverUrl,
       socialLinks: profiles.socialLinks,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
@@ -155,6 +160,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
     bio: profile.bio,
     bioPrivate: profile.bioPrivate,
     avatarUrl: profile.avatarUrl,
+    coverUrl: profile.coverUrl,
     socialLinks: profile.socialLinks as Record<string, unknown> | null,
     createdAt: profile.createdAt,
     isPrivate: profile.isPrivate,
@@ -230,6 +236,9 @@ export async function updateProfile(
     }
     if (data.avatarUrl !== undefined) {
       profileUpdates.avatarUrl = data.avatarUrl;
+    }
+    if (data.coverUrl !== undefined) {
+      profileUpdates.coverUrl = data.coverUrl;
     }
     if (data.socialLinks !== undefined) {
       profileUpdates.socialLinks = data.socialLinks;

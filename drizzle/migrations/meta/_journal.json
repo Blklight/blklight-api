@@ -302,6 +302,13 @@
       "when": 1796912424992,
       "tag": "0046_category_areas",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797176574765,
+      "tag": "0047_profile_cover",
+      "breakpoints": true
     }
   ]
 }
