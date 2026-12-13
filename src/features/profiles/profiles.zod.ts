@@ -6,8 +6,24 @@ const socialLinksSchema = z.object({
   twitter: z.string().optional(),
   github: z.string().optional(),
   linkedin: z.string().optional(),
+  instagram: z.string().optional(),
+  bluesky: z.string().optional(),
   website: httpUrlSchema().optional(),
 }).optional().nullable();
+
+const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+export const experienceSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  company: z.string().trim().min(1).max(80),
+  location: z.string().trim().max(60).nullable().optional(),
+  start: yearMonth,
+  /** null while the job is current. */
+  end: yearMonth.nullable(),
+  description: z.string().trim().max(500).nullable().optional(),
+}).refine((e) => e.end === null || e.end >= e.start, { message: 'end before start', path: ['end'] });
+
+export type Experience = z.infer<typeof experienceSchema>;
 
 export const updateProfileSchema = z.object({
   username: usernameSchema.optional(),
@@ -17,6 +33,7 @@ export const updateProfileSchema = z.object({
   avatarUrl: httpUrlSchema().nullable().optional(),
   coverUrl: httpUrlSchema().nullable().optional(),
   socialLinks: socialLinksSchema,
+  experiences: z.array(experienceSchema).max(20).optional(),
   isPrivate: z.boolean().optional(),
 });
 

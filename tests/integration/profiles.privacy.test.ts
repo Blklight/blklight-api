@@ -64,18 +64,30 @@ afterAll(async () => {
   await sql.end();
 });
 
+const job = { title: 'Editor', company: 'Acme', location: null, start: '2024-03', end: null, description: 'Revisão' };
+
+describe('PATCH /profiles/me experiences', () => {
+  it('rejects a job that ends before it starts', async () => {
+    const owner = await account('dates');
+    const response = await send('PATCH', '/api/v1/profiles/me', owner.token, {
+      experiences: [{ ...job, start: '2025-01', end: '2024-12' }],
+    });
+    expect(response.statusCode).toBe(400);
+  });
+});
+
 describe('GET /profiles/:username on a private profile', () => {
   it('hides both bios and the cover from strangers, shows them to the owner and to accepted followers', async () => {
     const owner = await account('owner');
     const fan = await account('fan');
-    await send('PATCH', '/api/v1/profiles/me', owner.token, { bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', isPrivate: true });
+    await send('PATCH', '/api/v1/profiles/me', owner.token, { bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', experiences: [job], isPrivate: true });
     const url = `/api/v1/profiles/${owner.username}`;
 
     const stranger = (await get(url)).json().data;
-    expect(stranger).toMatchObject({ bio: null, bioPrivate: null, coverUrl: null, isSelf: false, followersCount: 0 });
+    expect(stranger).toMatchObject({ bio: null, bioPrivate: null, coverUrl: null, experiences: [], isSelf: false, followersCount: 0 });
 
     const self = (await get(url, owner.token)).json().data;
-    expect(self).toMatchObject({ bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', isSelf: true });
+    expect(self).toMatchObject({ bio: 'public', bioPrivate: 'secret', coverUrl: 'https://example.test/cover.webp', experiences: [job], isSelf: true });
     expect((await get('/api/v1/profiles/me', owner.token)).json().data.coverUrl).toBe('https://example.test/cover.webp');
     expect((await get(`${url}/followers`, owner.token)).json().data.hidden).toBeUndefined();
 

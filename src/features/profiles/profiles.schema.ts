@@ -11,6 +11,7 @@ export const profiles = pgTable('profiles', {
   avatarUrl: text('avatar_url'),
   coverUrl: text('cover_url'),
   socialLinks: jsonb('social_links'),
+  experiences: jsonb('experiences'),
   isPrivate: boolean('is_private').default(false).notNull(),
   deletedAt: timestamp('deleted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),

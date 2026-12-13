@@ -6,7 +6,7 @@ import { NotFoundError, ConflictError } from '../../utils/errors';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { getFollowCounts, getFollowStatus } from '../follows/follows.service';
 import { matchUsername, normalizeUsername } from '../../utils/username';
-import type { UpdateProfileInput } from './profiles.zod';
+import type { Experience, UpdateProfileInput } from './profiles.zod';
 
 export interface PublicProfile {
   username: string;
@@ -16,6 +16,7 @@ export interface PublicProfile {
   avatarUrl: string | null;
   coverUrl: string | null;
   socialLinks: Record<string, unknown> | null;
+  experiences: Experience[];
   createdAt: Date;
   isPrivate: boolean;
   isFollowing: boolean | null;
@@ -33,6 +34,7 @@ export interface FullProfile {
   avatarUrl: string | null;
   coverUrl: string | null;
   socialLinks: Record<string, unknown> | null;
+  experiences: Experience[];
   createdAt: Date;
   isPrivate: boolean;
   isFollowing: boolean | null;
@@ -63,6 +65,7 @@ export async function getPublicProfile(
       avatarUrl: profiles.avatarUrl,
       coverUrl: profiles.coverUrl,
       socialLinks: profiles.socialLinks,
+      experiences: profiles.experiences,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
       deletedAt: users.deletedAt,
@@ -112,6 +115,7 @@ export async function getPublicProfile(
     avatarUrl: profile.avatarUrl,
     coverUrl: canSeeAll ? profile.coverUrl : null,
     socialLinks: canSeeAll ? (profile.socialLinks as Record<string, unknown> | null) : null,
+    experiences: canSeeAll ? ((profile.experiences as Experience[] | null) ?? []) : [],
     createdAt: canSeeAll ? profile.createdAt : new Date(0),
     isPrivate: profile.isPrivate,
     isFollowing,
@@ -137,6 +141,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
       avatarUrl: profiles.avatarUrl,
       coverUrl: profiles.coverUrl,
       socialLinks: profiles.socialLinks,
+      experiences: profiles.experiences,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
       email: users.email,
@@ -162,6 +167,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
     avatarUrl: profile.avatarUrl,
     coverUrl: profile.coverUrl,
     socialLinks: profile.socialLinks as Record<string, unknown> | null,
+    experiences: (profile.experiences as Experience[] | null) ?? [],
     createdAt: profile.createdAt,
     isPrivate: profile.isPrivate,
     isFollowing: null,
@@ -239,6 +245,9 @@ export async function updateProfile(
     }
     if (data.coverUrl !== undefined) {
       profileUpdates.coverUrl = data.coverUrl;
+    }
+    if (data.experiences !== undefined) {
+      profileUpdates.experiences = data.experiences;
     }
     if (data.socialLinks !== undefined) {
       profileUpdates.socialLinks = data.socialLinks;
