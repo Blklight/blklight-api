@@ -10,6 +10,7 @@ export const profiles = pgTable('profiles', {
   bioPrivate: text('bio_private'),
   avatarUrl: text('avatar_url'),
   coverUrl: text('cover_url'),
+  coverSettings: jsonb('cover_settings'),
   socialLinks: jsonb('social_links'),
   experiences: jsonb('experiences'),
   isPrivate: boolean('is_private').default(false).notNull(),

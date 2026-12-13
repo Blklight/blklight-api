@@ -658,11 +658,17 @@ export async function getAuthorPublicDocuments(
       organizationOrgname: organizations.orgname,
       organizationName: organizations.name,
       organizationIsPrivate: organizations.isPrivate,
+      styleTypography: documentStyles.typography,
+      stylePaperStyle: documentStyles.paperStyle,
+      stylePaperTexture: documentStyles.paperTexture,
+      styleCoverSettings: documentStyles.coverSettings,
+      styleCardSettings: documentStyles.cardSettings,
     })
     .from(documents)
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
     .innerJoin(profiles, eq(documents.authorId, profiles.id))
     .leftJoin(organizations, eq(documents.organizationId, organizations.id))
+    .leftJoin(documentStyles, eq(documentStyles.documentId, documents.id))
     .where(and(...conditions))
     .orderBy(desc(documents.publishedAt), desc(documents.id))
     .limit(limit + 1);
@@ -706,6 +712,15 @@ export async function getAuthorPublicDocuments(
           viewerProfileId,
           r.authorProfileId
         ),
+        style: r.styleTypography
+          ? {
+              typography: r.styleTypography,
+              paperStyle: (r.stylePaperStyle as Record<string, unknown> | null) ?? null,
+              paperTexture: (r.stylePaperTexture as Record<string, unknown> | null) ?? null,
+              coverSettings: (r.styleCoverSettings as Record<string, unknown> | null) ?? null,
+              cardSettings: (r.styleCardSettings as Record<string, unknown> | null) ?? null,
+            }
+          : null,
       };
     })
   );

@@ -32,6 +32,8 @@ export const updateProfileSchema = z.object({
   bioPrivate: z.string().max(150).nullable().optional(),
   avatarUrl: httpUrlSchema().nullable().optional(),
   coverUrl: httpUrlSchema().nullable().optional(),
+  /** Same look the document covers use (focal point, zoom, filter, textures, print). */
+  coverSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   socialLinks: socialLinksSchema,
   experiences: z.array(experienceSchema).max(20).optional(),
   isPrivate: z.boolean().optional(),

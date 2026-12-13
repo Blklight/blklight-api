@@ -15,6 +15,7 @@ export interface PublicProfile {
   bioPrivate: string | null;
   avatarUrl: string | null;
   coverUrl: string | null;
+  coverSettings: Record<string, unknown> | null;
   socialLinks: Record<string, unknown> | null;
   experiences: Experience[];
   createdAt: Date;
@@ -33,6 +34,7 @@ export interface FullProfile {
   bioPrivate: string | null;
   avatarUrl: string | null;
   coverUrl: string | null;
+  coverSettings: Record<string, unknown> | null;
   socialLinks: Record<string, unknown> | null;
   experiences: Experience[];
   createdAt: Date;
@@ -64,6 +66,7 @@ export async function getPublicProfile(
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
       coverUrl: profiles.coverUrl,
+      coverSettings: profiles.coverSettings,
       socialLinks: profiles.socialLinks,
       experiences: profiles.experiences,
       createdAt: profiles.createdAt,
@@ -114,6 +117,7 @@ export async function getPublicProfile(
     bioPrivate: isSelf || followStatus === 'accepted' ? profile.bioPrivate : null,
     avatarUrl: profile.avatarUrl,
     coverUrl: canSeeAll ? profile.coverUrl : null,
+    coverSettings: canSeeAll ? (profile.coverSettings as Record<string, unknown> | null) : null,
     socialLinks: canSeeAll ? (profile.socialLinks as Record<string, unknown> | null) : null,
     experiences: canSeeAll ? ((profile.experiences as Experience[] | null) ?? []) : [],
     createdAt: canSeeAll ? profile.createdAt : new Date(0),
@@ -140,6 +144,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
       coverUrl: profiles.coverUrl,
+      coverSettings: profiles.coverSettings,
       socialLinks: profiles.socialLinks,
       experiences: profiles.experiences,
       createdAt: profiles.createdAt,
@@ -166,6 +171,7 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
     bioPrivate: profile.bioPrivate,
     avatarUrl: profile.avatarUrl,
     coverUrl: profile.coverUrl,
+    coverSettings: profile.coverSettings as Record<string, unknown> | null,
     socialLinks: profile.socialLinks as Record<string, unknown> | null,
     experiences: (profile.experiences as Experience[] | null) ?? [],
     createdAt: profile.createdAt,
@@ -245,6 +251,9 @@ export async function updateProfile(
     }
     if (data.coverUrl !== undefined) {
       profileUpdates.coverUrl = data.coverUrl;
+    }
+    if (data.coverSettings !== undefined) {
+      profileUpdates.coverSettings = data.coverSettings;
     }
     if (data.experiences !== undefined) {
       profileUpdates.experiences = data.experiences;
