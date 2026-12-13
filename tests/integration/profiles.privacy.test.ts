@@ -76,6 +76,19 @@ describe('PATCH /profiles/me experiences', () => {
   });
 });
 
+describe('PATCH /profiles/me social links', () => {
+  it('keeps the extra networks and drops unknown keys', async () => {
+    const owner = await account('links');
+    const response = await send('PATCH', '/api/v1/profiles/me', owner.token, {
+      socialLinks: { github: 'ana', youtube: 'ana', mastodon: 'https://mastodon.social/@ana', myspace: 'ana' },
+    });
+    expect(response.statusCode).toBe(200);
+    const links = response.json().data.socialLinks;
+    expect(links).toMatchObject({ github: 'ana', youtube: 'ana', mastodon: 'https://mastodon.social/@ana' });
+    expect(links).not.toHaveProperty('myspace');
+  });
+});
+
 describe('GET /profiles/:username on a private profile', () => {
   it('hides both bios and the cover from strangers, shows them to the owner and to accepted followers', async () => {
     const owner = await account('owner');

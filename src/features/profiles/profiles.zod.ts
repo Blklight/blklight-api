@@ -2,6 +2,14 @@ import { z } from 'zod';
 import { httpUrlSchema } from '../../utils/url';
 import { usernameSchema } from '../../utils/username';
 
+/** Networks offered under "Adicionar rede"; stored as a handle or a full URL. */
+export const EXTRA_NETWORKS = [
+  'youtube', 'twitch', 'tiktok',
+  'gitlab', 'codepen', 'devto', 'stackoverflow',
+  'dribbble', 'behance', 'figma',
+  'medium', 'substack', 'mastodon', 'threads', 'discord',
+] as const;
+
 const socialLinksSchema = z.object({
   twitter: z.string().optional(),
   github: z.string().optional(),
@@ -9,6 +17,7 @@ const socialLinksSchema = z.object({
   instagram: z.string().optional(),
   bluesky: z.string().optional(),
   website: httpUrlSchema().optional(),
+  ...Object.fromEntries(EXTRA_NETWORKS.map((key) => [key, z.string().max(200).optional()])),
 }).optional().nullable();
 
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
