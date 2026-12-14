@@ -2,8 +2,8 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { perUserRateLimit } from '../../utils/rate-limit';
-import { createPageSchema, movePageSchema } from './notebook.zod';
-import { archivePage, createPage, getTree, movePage } from './notebook.service';
+import { addSourceSchema, createPageSchema, movePageSchema } from './notebook.zod';
+import { addSource, archivePage, createPage, getTree, movePage } from './notebook.service';
 
 const envelope = {
   type: 'object',
@@ -51,5 +51,10 @@ export default async function notebookRoutes(app: FastifyInstance) {
   app.patch('/pages/:id/archive', { config: write, schema: { summary: 'Archive a page and its children', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
     await archivePage(await author(request), request.params.id);
     reply.send({ data: null, error: null, message: 'Page archived' });
+  });
+
+  app.post('/pages/:id/sources', { config: write, schema: { summary: 'File a passage of a published document at the end of a page', tags, params: idParams, body: toJsonSchema(addSourceSchema), response: { 201: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    await addSource(await author(request), request.params.id, addSourceSchema.parse(request.body));
+    reply.code(201).send({ data: null, error: null, message: 'Source added' });
   });
 }

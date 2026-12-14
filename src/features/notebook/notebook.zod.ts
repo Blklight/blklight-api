@@ -11,5 +11,17 @@ export const movePageSchema = z.object({
   position: z.number().int().min(0),
 });
 
+export const addSourceSchema = z.object({
+  /** The published document the passage comes from, as in its public URL. */
+  username: z.string().min(1).max(100),
+  slug: z.string().min(1).max(300),
+  quote: z.object({
+    exact: z.string().trim().min(1, 'Quote is required').max(2000),
+    prefix: z.string().max(64).default(''),
+    suffix: z.string().max(64).default(''),
+  }),
+});
+
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 export type MovePageInput = z.infer<typeof movePageSchema>;
+export type AddSourceInput = z.infer<typeof addSourceSchema>;

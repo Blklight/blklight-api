@@ -30,12 +30,14 @@ vi.mock('../../src/config/env', async () => {
 
 import postgres from 'postgres';
 import { eq } from 'drizzle-orm';
+import { createId } from '@paralleldrive/cuid2';
 import type { FastifyInstance } from 'fastify';
 import { db } from '../../src/db/index';
 import { env } from '../../src/config/env';
 import { buildApp } from '../../src/app';
 import { createUser } from '../../src/features/auth/auth.service';
 import { profiles } from '../../src/features/profiles/profiles.schema';
+import { categories } from '../../src/features/categories/categories.schema';
 import { purgeRows } from './helpers/purge';
 
 const sql = postgres(SQL_URL, { max: 1 });
@@ -51,6 +53,7 @@ interface Account {
 
 let author: Account;
 let intruder: Account;
+let categoryId = '';
 
 async function createAccount(label: string): Promise<Account> {
   const username = `${PREFIX}${label}`.replace(/[^a-z0-9_]/g, '_').slice(0, 60);
@@ -89,6 +92,11 @@ beforeAll(async () => {
   expect(SQL_URL).not.toBe('');
   app = await buildApp();
   await app.ready();
+  const [category] = await db
+    .insert(categories)
+    .values({ id: createId(), name: `${PREFIX}Category`, slug: `${PREFIX}category`, createdAt: new Date() })
+    .returning({ id: categories.id });
+  categoryId = category!.id;
   author = await createAccount('author');
   intruder = await createAccount('intruder');
 });
@@ -96,6 +104,7 @@ beforeAll(async () => {
 afterAll(async () => {
   const runUsers = await sql<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`${PREFIX}%`}`;
   await purgeRows(sql, 'users', 'id', runUsers.map((row) => row.id));
+  await purgeRows(sql, 'categories', 'slug', [`${PREFIX}category`]);
   await app.close();
   await sql.end();
 });
@@ -146,5 +155,47 @@ describe('notebook', () => {
     expect((await api(intruder, 'PATCH', `/api/v1/notebook/pages/${page.id}/archive`)).statusCode).toBe(404);
     expect((await api(intruder, 'POST', '/api/v1/notebook/pages', { title: 'x', parentId: page.id })).statusCode).toBe(404);
     expect((await api(null, 'GET', '/api/v1/notebook/tree')).statusCode).toBe(401);
+  });
+
+  it('files a passage of a published document at the end of a page', async () => {
+    const doc = await ok<{ id: string; slug: string }>(
+      await api(intruder, 'POST', '/api/v1/documents', {
+        title: `${PREFIX}source`,
+        type: 'article',
+        categoryId,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'um trecho lido' }] }] },
+      }),
+    );
+    const draft = await ok<{ id: string; slug: string }>(
+      await api(intruder, 'POST', '/api/v1/documents', { title: `${PREFIX}draft`, type: 'article', categoryId }),
+    );
+    await ok(await api(intruder, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
+    const page = await newPage('reading');
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${page.id}`, {
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'antes' }] }] },
+    }));
+
+    const quote = { exact: 'trecho', prefix: 'um ', suffix: ' lido' };
+    const body = { username: intruder.username, slug: doc.slug, quote };
+    expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, body)).statusCode).toBe(201);
+
+    const saved = await ok<{ content: { content: { type: string; attrs?: Record<string, unknown> }[] } }>(
+      await api(author, 'GET', `/api/v1/documents/${page.id}`),
+    );
+    expect(saved.content.content.map((n) => n.type)).toEqual(['paragraph', 'source']);
+    expect(saved.content.content[1]!.attrs).toMatchObject({
+      documentId: doc.id,
+      username: intruder.username,
+      slug: doc.slug,
+      typeName: 'article',
+      quote: 'trecho',
+      prefix: 'um ',
+      suffix: ' lido',
+    });
+
+    const draftBody = { username: intruder.username, slug: draft.slug, quote };
+    expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, draftBody)).statusCode).toBe(404);
+    expect((await api(intruder, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, body)).statusCode).toBe(404);
+    expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, { ...body, quote: { exact: ' ' } })).statusCode).toBe(400);
   });
 });

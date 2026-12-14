@@ -1,10 +1,11 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/index';
 import { documents, NOTEBOOK_PAGE_TYPE } from '../documents/documents.schema';
 import { createDocument } from '../documents/documents.service';
+import { getPublicDocument } from '../documents/documents.read.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
 import { notebookPages } from './notebook.schema';
-import type { CreatePageInput, MovePageInput } from './notebook.zod';
+import type { AddSourceInput, CreatePageInput, MovePageInput } from './notebook.zod';
 
 type Node = { id: string; parentId: string | null; position: number; archivedAt: Date | null };
 
@@ -94,4 +95,35 @@ export async function archivePage(authorId: string, id: string): Promise<void> {
     .update(notebookPages)
     .set({ archivedAt: new Date() })
     .where(and(inArray(notebookPages.documentId, branch(nodes, id)), isNull(notebookPages.archivedAt)));
+}
+
+/**
+ * Files a passage of a published document at the end of a page, as a `source` block. The document must be
+ * one the author can read; its title, type and author are copied so the block reads without a lookup.
+ * Appended in SQL so text saved meanwhile is kept.
+ */
+export async function addSource(authorId: string, id: string, input: AddSourceInput): Promise<void> {
+  own(await loadNodes(authorId), id);
+  const doc = await getPublicDocument(input.username, input.slug, authorId);
+  const node = {
+    type: 'source',
+    attrs: {
+      documentId: doc.id,
+      username: doc.author.username,
+      slug: doc.slug,
+      title: doc.title,
+      typeName: doc.typeName,
+      author: doc.author.displayName || doc.author.username,
+      quote: input.quote.exact,
+      prefix: input.quote.prefix,
+      suffix: input.quote.suffix,
+    },
+  };
+  await db
+    .update(documents)
+    .set({
+      content: sql`jsonb_set(coalesce(${documents.content}, '{"type":"doc"}'::jsonb), '{content}', coalesce(${documents.content}->'content', '[]'::jsonb) || ${JSON.stringify([node])}::jsonb)`,
+      updatedAt: new Date(),
+    })
+    .where(eq(documents.id, id));
 }
