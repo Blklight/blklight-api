@@ -232,3 +232,29 @@ export async function unlinkProvider(
     })
     .where(eq(users.id, userId));
 }
+
+/**
+ * Login methods of an account, for the security settings screen.
+ * @param userId - The user's ID
+ */
+export async function getLoginMethods(
+  userId: string
+): Promise<{ hasPassword: boolean; providers: Array<'github' | 'google'> }> {
+  const [user] = await db
+    .select({ passwordHash: users.passwordHash, githubId: users.githubId, googleId: users.googleId })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!user) {
+    throw new NotFoundError('User not found');
+  }
+
+  return {
+    hasPassword: user.passwordHash !== null,
+    providers: [
+      ...(user.githubId !== null ? (['github'] as const) : []),
+      ...(user.googleId !== null ? (['google'] as const) : []),
+    ],
+  };
+}

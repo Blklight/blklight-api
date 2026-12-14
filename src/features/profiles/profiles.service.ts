@@ -4,9 +4,9 @@ import { users, sessions } from '../auth/auth.schema';
 import { profiles } from './profiles.schema';
 import { NotFoundError, ConflictError } from '../../utils/errors';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
-import { getFollowStatus } from '../follows/follows.service';
+import { getFollowCounts, getFollowStatus } from '../follows/follows.service';
 import { matchUsername, normalizeUsername } from '../../utils/username';
-import type { UpdateProfileInput } from './profiles.zod';
+import type { Experience, UpdateProfileInput } from './profiles.zod';
 
 export interface PublicProfile {
   username: string;
@@ -14,11 +14,17 @@ export interface PublicProfile {
   bio: string | null;
   bioPrivate: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
+  coverSettings: Record<string, unknown> | null;
   socialLinks: Record<string, unknown> | null;
+  experiences: Experience[];
   createdAt: Date;
   isPrivate: boolean;
   isFollowing: boolean | null;
   followStatus: 'accepted' | 'pending' | 'rejected' | null;
+  isSelf: boolean;
+  followersCount: number;
+  followingCount: number;
 }
 
 export interface FullProfile {
@@ -27,7 +33,10 @@ export interface FullProfile {
   bio: string | null;
   bioPrivate: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
+  coverSettings: Record<string, unknown> | null;
   socialLinks: Record<string, unknown> | null;
+  experiences: Experience[];
   createdAt: Date;
   isPrivate: boolean;
   isFollowing: boolean | null;
@@ -56,7 +65,10 @@ export async function getPublicProfile(
       bio: profiles.bio,
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
+      coverUrl: profiles.coverUrl,
+      coverSettings: profiles.coverSettings,
       socialLinks: profiles.socialLinks,
+      experiences: profiles.experiences,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
       deletedAt: users.deletedAt,
@@ -93,32 +105,27 @@ export async function getPublicProfile(
     isFollowing = followStatus === 'accepted';
   }
 
-  if (profile.isPrivate && followStatus !== 'accepted') {
-    return {
-      username: profile.username,
-      displayName: profile.displayName,
-      bio: null,
-      bioPrivate: profile.bioPrivate,
-      avatarUrl: profile.avatarUrl,
-      socialLinks: null,
-      createdAt: new Date(0),
-      isPrivate: profile.isPrivate,
-      isFollowing,
-      followStatus,
-    };
-  }
+  const isSelf = viewerProfileId === profile.id;
+  const canSeeAll = !profile.isPrivate || followStatus === 'accepted' || isSelf;
+  const counts = await getFollowCounts(profile.id);
 
   return {
     username: profile.username,
     displayName: profile.displayName,
-    bio: profile.bio,
-    bioPrivate: profile.bioPrivate,
+    bio: canSeeAll ? profile.bio : null,
+    // The follower-only bio never leaves the server for anyone else.
+    bioPrivate: isSelf || followStatus === 'accepted' ? profile.bioPrivate : null,
     avatarUrl: profile.avatarUrl,
-    socialLinks: profile.socialLinks as Record<string, unknown> | null,
-    createdAt: profile.createdAt,
+    coverUrl: canSeeAll ? profile.coverUrl : null,
+    coverSettings: canSeeAll ? (profile.coverSettings as Record<string, unknown> | null) : null,
+    socialLinks: canSeeAll ? (profile.socialLinks as Record<string, unknown> | null) : null,
+    experiences: canSeeAll ? ((profile.experiences as Experience[] | null) ?? []) : [],
+    createdAt: canSeeAll ? profile.createdAt : new Date(0),
     isPrivate: profile.isPrivate,
     isFollowing,
     followStatus,
+    isSelf,
+    ...counts,
   };
 }
 
@@ -136,7 +143,10 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
       bio: profiles.bio,
       bioPrivate: profiles.bioPrivate,
       avatarUrl: profiles.avatarUrl,
+      coverUrl: profiles.coverUrl,
+      coverSettings: profiles.coverSettings,
       socialLinks: profiles.socialLinks,
+      experiences: profiles.experiences,
       createdAt: profiles.createdAt,
       isPrivate: profiles.isPrivate,
       email: users.email,
@@ -160,7 +170,10 @@ export async function getOwnProfile(userId: string): Promise<FullProfile> {
     bio: profile.bio,
     bioPrivate: profile.bioPrivate,
     avatarUrl: profile.avatarUrl,
+    coverUrl: profile.coverUrl,
+    coverSettings: profile.coverSettings as Record<string, unknown> | null,
     socialLinks: profile.socialLinks as Record<string, unknown> | null,
+    experiences: (profile.experiences as Experience[] | null) ?? [],
     createdAt: profile.createdAt,
     isPrivate: profile.isPrivate,
     isFollowing: null,
@@ -235,6 +248,15 @@ export async function updateProfile(
     }
     if (data.avatarUrl !== undefined) {
       profileUpdates.avatarUrl = data.avatarUrl;
+    }
+    if (data.coverUrl !== undefined) {
+      profileUpdates.coverUrl = data.coverUrl;
+    }
+    if (data.coverSettings !== undefined) {
+      profileUpdates.coverSettings = data.coverSettings;
+    }
+    if (data.experiences !== undefined) {
+      profileUpdates.experiences = data.experiences;
     }
     if (data.socialLinks !== undefined) {
       profileUpdates.socialLinks = data.socialLinks;

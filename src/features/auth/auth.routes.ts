@@ -9,6 +9,7 @@ import {
   verifyEmailSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  changePasswordSchema,
 } from './auth.zod';
 import {
   registerUser,
@@ -20,7 +21,9 @@ import {
   setOnboardingUsername,
   completeOnboarding,
   createSessionWithReply,
+  changePassword,
 } from './auth.service';
+import { getLoginMethods } from './oauth.service';
 import { users } from './auth.schema';
 import { ForbiddenError } from '../../utils/errors';
 import { verifyEmail, sendVerificationEmail, sendPasswordResetEmail, resetPassword } from '../email/email.service';
@@ -601,5 +604,68 @@ export default async function authRoutes(app: FastifyInstance) {
       error: null,
       message: 'Password reset successfully. Please log in again.',
     });
+  });
+  app.get('/account', {
+    preHandler: [(request: FastifyRequest, reply: FastifyReply) => app.authenticate(request, reply)],
+    schema: {
+      summary: 'Login methods of the signed-in account',
+      tags: ['auth'],
+      security: [{ bearerAuth: [] }],
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: {
+              type: 'object',
+              required: ['hasPassword', 'providers'],
+              properties: {
+                hasPassword: { type: 'boolean' },
+                providers: { type: 'array', items: { type: 'string', enum: ['github', 'google'] } },
+              },
+            },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const data = await getLoginMethods(request.user.userId);
+    reply.send({ data, error: null, message: 'Login methods retrieved' });
+  });
+
+  app.post('/change-password', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 minute',
+      },
+    },
+    preHandler: [(request: FastifyRequest, reply: FastifyReply) => app.authenticate(request, reply)],
+    schema: {
+      summary: 'Change or set the password of the signed-in account (other sessions are revoked)',
+      tags: ['auth'],
+      security: [{ bearerAuth: [] }],
+      body: toJsonSchema(changePasswordSchema),
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: { type: 'null' },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = changePasswordSchema.parse(request.body);
+    await changePassword(
+      request.user.userId,
+      parsed.currentPassword,
+      parsed.newPassword,
+      request.cookies[REFRESH_COOKIE_NAME]
+    );
+    reply.send({ data: null, error: null, message: 'Password changed' });
   });
 }
