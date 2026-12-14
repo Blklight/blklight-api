@@ -3,6 +3,9 @@ import { pgTable, text, timestamp, jsonb, unique, index } from 'drizzle-orm/pg-c
 import { profiles } from '../profiles/profiles.schema';
 import { organizations } from '../organizations/organizations.schema';
 
+/** Private notebook pages: listed in the notebook tree, never in the author's documents or published. */
+export const NOTEBOOK_PAGE_TYPE = 'page';
+
 export const documentTypes = pgTable('document_types', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),

@@ -1,0 +1,150 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { config } from 'dotenv';
+
+config({ path: '.env.development', override: true });
+const SQL_URL = process.env.DATABASE_URL ?? '';
+
+/**
+ * Notebook end to end: private page tree (create, nest, move, archive),
+ * pages never published or listed, and another account can't touch them. Runs against the dev database
+ * through app.inject; fixtures carry a per-run prefix and are purged after.
+ */
+vi.mock('../../src/config/env', async () => {
+  const { config: loadEnv } = await import('dotenv');
+  loadEnv({ path: '.env.development', override: true });
+  process.env.NODE_ENV = 'development';
+  const actual = await vi.importActual<typeof import('../../src/config/env')>('../../src/config/env');
+  return {
+    ...actual,
+    env: {
+      ...actual.env,
+      FEATURE_EMAIL: false,
+      FEATURE_OAUTH: false,
+      FEATURE_MEMORY: false,
+      RATE_LIMIT_DOCS_CREATE_MAX: 1000,
+      RATE_LIMIT_DOCS_PUBLISH_MAX: 1000,
+      LOG_LEVEL: 'silent',
+    },
+  };
+});
+
+import postgres from 'postgres';
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { db } from '../../src/db/index';
+import { env } from '../../src/config/env';
+import { buildApp } from '../../src/app';
+import { createUser } from '../../src/features/auth/auth.service';
+import { profiles } from '../../src/features/profiles/profiles.schema';
+import { purgeRows } from './helpers/purge';
+
+const sql = postgres(SQL_URL, { max: 1 });
+const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const PREFIX = `nbk-${RUN_ID}-`;
+
+let app: FastifyInstance;
+
+interface Account {
+  username: string;
+  token: string;
+}
+
+let author: Account;
+let intruder: Account;
+
+async function createAccount(label: string): Promise<Account> {
+  const username = `${PREFIX}${label}`.replace(/[^a-z0-9_]/g, '_').slice(0, 60);
+  const { user } = await createUser(`${PREFIX}${label}@example.test`, username, 'Password123!');
+  const [profile] = await db.select().from(profiles).where(eq(profiles.userId, user.id)).limit(1);
+  const token = app.jwt.sign(
+    { userId: user.id, email: user.email, role: user.role },
+    { expiresIn: env.JWT_ACCESS_EXPIRES_IN }
+  );
+  return { username: profile!.username, token };
+}
+
+function api(account: Account | null, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
+  return app.inject({
+    method,
+    url,
+    headers: account ? { authorization: `Bearer ${account.token}` } : {},
+    payload: payload as never,
+  });
+}
+
+async function ok<T>(response: Awaited<ReturnType<typeof api>>): Promise<T> {
+  expect(response.statusCode, response.body).toBeLessThan(300);
+  return (response.json() as { data: T }).data;
+}
+
+type Page = { id: string; title: string; parentId: string | null; position: number };
+
+const tree = async (account: Account) => ok<Page[]>(await api(account, 'GET', '/api/v1/notebook/tree'));
+const newPage = async (title: string, parentId?: string) =>
+  ok<Page>(await api(author, 'POST', '/api/v1/notebook/pages', { title: `${PREFIX}${title}`, parentId }));
+const childrenIds = (pages: Page[], parentId: string | null) =>
+  pages.filter((p) => p.parentId === parentId).sort((a, b) => a.position - b.position).map((p) => p.id);
+
+beforeAll(async () => {
+  expect(SQL_URL).not.toBe('');
+  app = await buildApp();
+  await app.ready();
+  author = await createAccount('author');
+  intruder = await createAccount('intruder');
+});
+
+afterAll(async () => {
+  const runUsers = await sql<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`${PREFIX}%`}`;
+  await purgeRows(sql, 'users', 'id', runUsers.map((row) => row.id));
+  await app.close();
+  await sql.end();
+});
+
+describe('notebook', () => {
+  it('builds a tree, moves pages and refuses cycles', async () => {
+    const a = await newPage('a');
+    const b = await newPage('b');
+    const a1 = await newPage('a1', a.id);
+    const a1x = await newPage('a1x', a1.id);
+    expect([a.position, b.position, a1.position]).toEqual([0, 1, 0]);
+
+    let pages = await tree(author);
+    expect(childrenIds(pages, null)).toEqual([a.id, b.id]);
+    expect(childrenIds(pages, a1.id)).toEqual([a1x.id]);
+
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${b.id}/move`, { parentId: null, position: 0 }));
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${a1x.id}/move`, { parentId: a.id, position: 0 }));
+    pages = await tree(author);
+    expect(childrenIds(pages, null)).toEqual([b.id, a.id]);
+    expect(childrenIds(pages, a.id)).toEqual([a1x.id, a1.id]);
+
+    const cycle = await api(author, 'PATCH', `/api/v1/notebook/pages/${a.id}/move`, { parentId: a1.id, position: 0 });
+    expect(cycle.statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/notebook/pages/${a.id}/move`, { parentId: a.id, position: 0 })).statusCode).toBe(400);
+
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${a.id}/archive`));
+    expect((await tree(author)).map((p) => p.id)).toEqual([b.id]);
+    expect((await api(author, 'POST', '/api/v1/notebook/pages', { title: 'x', parentId: a1.id })).statusCode).toBe(404);
+  });
+
+  it('keeps pages private: no publishing, no listing, no access for others', async () => {
+    const page = await newPage('private');
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${page.id}`, {
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'segredo' }] }] },
+    }));
+
+    expect((await api(author, 'PATCH', `/api/v1/documents/${page.id}/publish`)).statusCode).toBe(400);
+    expect((await api(author, 'PATCH', `/api/v1/documents/${page.id}`, { type: 'article' })).statusCode).toBe(400);
+    expect((await api(author, 'POST', '/api/v1/documents', { title: 'x', type: 'page' })).statusCode).toBe(400);
+
+    const mine = await ok<{ id: string }[]>(await api(author, 'GET', '/api/v1/documents/me?limit=100'));
+    expect(mine.map((d) => d.id)).not.toContain(page.id);
+
+    expect(await tree(intruder)).toEqual([]);
+    expect((await api(intruder, 'GET', `/api/v1/documents/${page.id}`)).statusCode).toBe(404);
+    expect((await api(intruder, 'PATCH', `/api/v1/notebook/pages/${page.id}/move`, { parentId: null, position: 0 })).statusCode).toBe(404);
+    expect((await api(intruder, 'PATCH', `/api/v1/notebook/pages/${page.id}/archive`)).statusCode).toBe(404);
+    expect((await api(intruder, 'POST', '/api/v1/notebook/pages', { title: 'x', parentId: page.id })).statusCode).toBe(404);
+    expect((await api(null, 'GET', '/api/v1/notebook/tree')).statusCode).toBe(401);
+  });
+});

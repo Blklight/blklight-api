@@ -1,0 +1,55 @@
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { toJsonSchema } from '../../utils/json-schema';
+import { resolveProfileIdFromUserId } from '../../utils/profile';
+import { perUserRateLimit } from '../../utils/rate-limit';
+import { createPageSchema, movePageSchema } from './notebook.zod';
+import { archivePage, createPage, getTree, movePage } from './notebook.service';
+
+const envelope = {
+  type: 'object',
+  properties: {
+    data: { type: ['object', 'null'], additionalProperties: true },
+    error: { type: 'null' },
+    message: { type: 'string' },
+  },
+};
+const listEnvelope = {
+  type: 'object',
+  properties: {
+    data: { type: 'array', items: { type: 'object', additionalProperties: true } },
+    error: { type: 'null' },
+    message: { type: 'string' },
+  },
+};
+const tags = ['notebook'];
+const idParams = { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] };
+const write = { rateLimit: perUserRateLimit(120) };
+
+type P<T> = FastifyRequest<{ Params: T }>;
+const author = (request: FastifyRequest) => resolveProfileIdFromUserId(request.user.userId);
+
+/** The owner's private notebook: a tree of `page` documents. Page content saves through /documents. */
+export default async function notebookRoutes(app: FastifyInstance) {
+  app.addHook('preHandler', async (request, reply) => {
+    await app.authenticate(request, reply);
+  });
+
+  app.get('/tree', { schema: { summary: 'The notebook page tree', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
+    reply.send({ data: await getTree(await author(request)), error: null, message: 'Tree retrieved' });
+  });
+
+  app.post('/pages', { config: write, schema: { summary: 'Create a page (optionally inside another)', tags, body: toJsonSchema(createPageSchema), response: { 201: envelope } } }, async (request, reply) => {
+    const page = await createPage(await author(request), createPageSchema.parse(request.body));
+    reply.code(201).send({ data: page, error: null, message: 'Page created' });
+  });
+
+  app.patch('/pages/:id/move', { config: write, schema: { summary: 'Move a page to a parent and position', tags, params: idParams, body: toJsonSchema(movePageSchema), response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    await movePage(await author(request), request.params.id, movePageSchema.parse(request.body));
+    reply.send({ data: null, error: null, message: 'Page moved' });
+  });
+
+  app.patch('/pages/:id/archive', { config: write, schema: { summary: 'Archive a page and its children', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    await archivePage(await author(request), request.params.id);
+    reply.send({ data: null, error: null, message: 'Page archived' });
+  });
+}
