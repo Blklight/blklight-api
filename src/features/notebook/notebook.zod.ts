@@ -24,6 +24,8 @@ export const addSourceSchema = z.object({
   comment: z.string().trim().max(5000).optional(),
 });
 
+export const searchSchema = z.object({ q: z.string().trim().min(2).max(100) });
+
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 export type MovePageInput = z.infer<typeof movePageSchema>;
 export type AddSourceInput = z.infer<typeof addSourceSchema>;

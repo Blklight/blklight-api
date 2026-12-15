@@ -275,4 +275,29 @@ describe('notebook', () => {
     expect(closed!.notes).toHaveLength(2);
     await db.update(profiles).set({ isPrivate: false }).where(eq(profiles.username, intruder.username));
   });
+
+  it('searches titles and text without minding accents, only in open pages of the author', async () => {
+    const named = await newPage('Método zyx');
+    const body = await newPage('corpo');
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${body.id}`, {
+      content: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Sobre o ' }, { type: 'text', marks: [{ type: 'bold' }], text: 'mét' }, { type: 'text', text: 'odo zyx, em negrito.' }] },
+        { type: 'codeBlock', attrs: { output: 'saida-unica' }, content: [{ type: 'text', text: 'x' }] },
+        { type: 'paragraph', content: [{ type: 'pageLink', attrs: { pageId: named.id } }] },
+      ] },
+    }));
+    const search = async (who: Account, q: string) =>
+      ok<{ id: string; excerpt: string | null }[]>(await api(who, 'GET', `/api/v1/notebook/search?q=${encodeURIComponent(q)}`));
+
+    const hits = await search(author, 'METODO ZYX');
+    expect(hits.map((h) => h.id)).toEqual([named.id, body.id]);
+    expect(hits[0]!.excerpt).toBeNull();
+    expect(hits[1]!.excerpt).toContain('Sobre o método zyx, em negrito.');
+    expect((await search(author, 'saida-unica')).map((h) => h.id)).toEqual([body.id]);
+    expect(await search(intruder, 'metodo zyx')).toEqual([]);
+    expect((await api(author, 'GET', '/api/v1/notebook/search?q=a')).statusCode).toBe(400);
+
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${body.id}/archive`));
+    expect((await search(author, 'metodo zyx')).map((h) => h.id)).toEqual([named.id]);
+  });
 });

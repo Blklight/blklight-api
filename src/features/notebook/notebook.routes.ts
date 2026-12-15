@@ -2,7 +2,8 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { perUserRateLimit } from '../../utils/rate-limit';
-import { addSourceSchema, createPageSchema, movePageSchema } from './notebook.zod';
+import { addSourceSchema, createPageSchema, movePageSchema, searchSchema } from './notebook.zod';
+import { searchPages } from './notebook.search';
 import { getLinks } from './notebook.links';
 import { getDocumentRef, getReading } from './notebook.reading';
 import { addSource, archivePage, createPage, getBacklinks, getTree, movePage } from './notebook.service';
@@ -38,6 +39,11 @@ export default async function notebookRoutes(app: FastifyInstance) {
 
   app.get('/tree', { schema: { summary: 'The notebook page tree', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
     reply.send({ data: await getTree(await author(request)), error: null, message: 'Tree retrieved' });
+  });
+
+  app.get('/search', { schema: { summary: 'Search the notebook pages, title and text', tags, querystring: toJsonSchema(searchSchema), response: { 200: listEnvelope } } }, async (request, reply) => {
+    const { q } = searchSchema.parse(request.query);
+    reply.send({ data: await searchPages(await author(request), q), error: null, message: 'Pages found' });
   });
 
   app.get('/links', { schema: { summary: 'Links between the notebook pages', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
