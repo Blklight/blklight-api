@@ -3,7 +3,8 @@ import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { perUserRateLimit } from '../../utils/rate-limit';
 import { addSourceSchema, createPageSchema, movePageSchema } from './notebook.zod';
-import { addSource, archivePage, createPage, getTree, movePage } from './notebook.service';
+import { getLinks } from './notebook.links';
+import { addSource, archivePage, createPage, getBacklinks, getTree, movePage } from './notebook.service';
 
 const envelope = {
   type: 'object',
@@ -36,6 +37,14 @@ export default async function notebookRoutes(app: FastifyInstance) {
 
   app.get('/tree', { schema: { summary: 'The notebook page tree', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
     reply.send({ data: await getTree(await author(request)), error: null, message: 'Tree retrieved' });
+  });
+
+  app.get('/links', { schema: { summary: 'Links between the notebook pages', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
+    reply.send({ data: await getLinks(await author(request)), error: null, message: 'Links retrieved' });
+  });
+
+  app.get('/pages/:id/backlinks', { schema: { summary: 'Pages that link to this one, with the paragraphs where they do', tags, params: idParams, response: { 200: listEnvelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    reply.send({ data: await getBacklinks(await author(request), request.params.id), error: null, message: 'Backlinks retrieved' });
   });
 
   app.post('/pages', { config: write, schema: { summary: 'Create a page (optionally inside another)', tags, body: toJsonSchema(createPageSchema), response: { 201: envelope } } }, async (request, reply) => {

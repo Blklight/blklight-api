@@ -4,6 +4,7 @@ import { documents, NOTEBOOK_PAGE_TYPE } from '../documents/documents.schema';
 import { createDocument } from '../documents/documents.service';
 import { getPublicDocument } from '../documents/documents.read.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
+import { type Backlink, findBacklinks } from './notebook.links';
 import { notebookPages } from './notebook.schema';
 import type { AddSourceInput, CreatePageInput, MovePageInput } from './notebook.zod';
 
@@ -126,4 +127,9 @@ export async function addSource(authorId: string, id: string, input: AddSourceIn
       updatedAt: new Date(),
     })
     .where(eq(documents.id, id));
+}
+
+export async function getBacklinks(authorId: string, id: string): Promise<Backlink[]> {
+  own(await loadNodes(authorId), id);
+  return findBacklinks(authorId, id);
 }

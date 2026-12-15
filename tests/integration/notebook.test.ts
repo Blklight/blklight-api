@@ -207,4 +207,31 @@ describe('notebook', () => {
     expect((await api(intruder, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, body)).statusCode).toBe(404);
     expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, { ...body, quote: { exact: ' ' } })).statusCode).toBe(400);
   });
+
+  it('keeps links between pages in step with the body', async () => {
+    const [a, b, c] = [await newPage('link-a'), await newPage('link-b'), await newPage('link-c')];
+    const foreign = await ok<Page>(await api(intruder, 'POST', '/api/v1/notebook/pages', { title: `${PREFIX}foreign` }));
+    const link = (pageId: string) => ({ type: 'pageLink', attrs: { pageId } });
+    const save = async (id: string, ...content: object[]) =>
+      ok(await api(author, 'PATCH', `/api/v1/documents/${id}`, { content: { type: 'doc', content: [{ type: 'blockquote', content: [{ type: 'paragraph', content }] }] } }));
+    const links = async () => ok<{ from: string; to: string }[]>(await api(author, 'GET', '/api/v1/notebook/links'));
+    const backlinks = async (id: string) => ok<{ id: string; excerpts: unknown[] }[]>(await api(author, 'GET', `/api/v1/notebook/pages/${id}/backlinks`));
+
+    await save(a.id, { type: 'text', text: 'ver ' }, link(b.id), { type: 'text', text: ' e ' }, link(a.id), link(foreign.id), link('missing'));
+    expect(await links()).toEqual([{ from: a.id, to: b.id }]);
+    expect(await backlinks(b.id)).toEqual([
+      { id: a.id, excerpts: [[{ text: 'ver ' }, { pageId: b.id }, { text: ' e ' }, { pageId: a.id }, { pageId: foreign.id }, { pageId: 'missing' }]] },
+    ]);
+
+    await save(a.id, link(c.id));
+    expect(await backlinks(b.id)).toEqual([]);
+    expect((await backlinks(c.id)).map((l) => l.id)).toEqual([a.id]);
+
+    expect((await api(intruder, 'GET', `/api/v1/notebook/pages/${c.id}/backlinks`)).statusCode).toBe(404);
+    expect(await ok(await api(intruder, 'GET', '/api/v1/notebook/links'))).toEqual([]);
+
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${a.id}/archive`));
+    expect(await links()).toEqual([]);
+    expect(await backlinks(c.id)).toEqual([]);
+  });
 });

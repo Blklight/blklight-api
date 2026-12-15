@@ -5,6 +5,7 @@ import { documents, documentTypes, documentStyles, NewDocument, NewDocumentStyle
 import { profiles } from '../profiles/profiles.schema';
 import { documentTags } from '../tags/tags.schema';
 import { signDocument } from '../signatures/signatures.service';
+import { syncPageLinks } from '../notebook/notebook.links';
 import { ConflictError, ValidationError, NotFoundError } from '../../utils/errors';
 import { generateSlug, resolveUniqueSlug } from '../../utils/slug';
 import { getDocumentTags, setDocumentTags } from '../tags/tags.service';
@@ -390,6 +391,7 @@ export async function updateDocument(
       .where(and(eq(documents.id, documentId), fresh))
       .returning({ id: documents.id });
     if (saved.length === 0) throw new ConflictError('The document changed since it was opened');
+    if (data.content !== undefined) await syncPageLinks(tx, authorId, documentId, data.content);
 
     if (Object.keys(styleUpdates).length > 1) {
       await tx.update(documentStyles).set(styleUpdates).where(eq(documentStyles.documentId, documentId));
