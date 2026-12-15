@@ -33,7 +33,7 @@ vi.mock('../../src/db/index', () => ({
         update: vi.fn().mockImplementation(() => ({
           set: vi.fn().mockImplementation((values: unknown) => {
             h.txUpdateSets.push(values);
-            return { where: vi.fn().mockResolvedValue(undefined) };
+            return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'doc1' }]) }) };
           }),
         })),
         delete: vi.fn().mockReturnValue({

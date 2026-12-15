@@ -193,6 +193,15 @@ describe('notebook', () => {
       suffix: ' lido',
     });
 
+    // Another tab saving over the version it opened is refused, so the source survives.
+    const stale = await ok<{ updatedAt: string }>(await api(author, 'GET', `/api/v1/documents/${page.id}`));
+    expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, body)).statusCode).toBe(201);
+    const edit = { content: { type: 'doc', content: [] }, baseUpdatedAt: stale.updatedAt };
+    expect((await api(author, 'PATCH', `/api/v1/documents/${page.id}`, edit)).statusCode).toBe(409);
+    const current = await ok<{ updatedAt: string; content: { content: unknown[] } }>(await api(author, 'GET', `/api/v1/documents/${page.id}`));
+    expect(current.content.content).toHaveLength(3);
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${page.id}`, { ...edit, baseUpdatedAt: current.updatedAt }));
+
     const draftBody = { username: intruder.username, slug: draft.slug, quote };
     expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, draftBody)).statusCode).toBe(404);
     expect((await api(intruder, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, body)).statusCode).toBe(404);

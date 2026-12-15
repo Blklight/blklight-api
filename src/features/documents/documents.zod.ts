@@ -35,6 +35,8 @@ export const updateDocumentSchema = z.object({
   categoryId: z.string().cuid2().nullable().optional(),
   tags: z.array(z.string().max(30)).max(5).optional(),
   organizationId: z.string().min(1).max(64).nullable().optional(),
+  /** The `updatedAt` this edit started from: when the document changed since, the save is refused with 409. */
+  baseUpdatedAt: z.string().datetime().optional(),
 });
 
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;

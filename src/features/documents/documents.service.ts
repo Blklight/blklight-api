@@ -1,11 +1,11 @@
-import { eq, and, isNull, desc, ne } from 'drizzle-orm';
+import { eq, and, isNull, desc, ne, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { documents, documentTypes, documentStyles, NewDocument, NewDocumentStyle, NOTEBOOK_PAGE_TYPE } from './documents.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { documentTags } from '../tags/tags.schema';
 import { signDocument } from '../signatures/signatures.service';
-import { ValidationError, NotFoundError } from '../../utils/errors';
+import { ConflictError, ValidationError, NotFoundError } from '../../utils/errors';
 import { generateSlug, resolveUniqueSlug } from '../../utils/slug';
 import { getDocumentTags, setDocumentTags } from '../tags/tags.service';
 import { getDocumentCategory, setDocumentCategory, removeDocumentCategory } from '../categories/categories.service';
@@ -381,7 +381,15 @@ export async function updateDocument(
   }
 
   await db.transaction(async (tx) => {
-    await tx.update(documents).set(updates).where(eq(documents.id, documentId));
+    const fresh = data.baseUpdatedAt
+      ? sql`date_trunc('milliseconds', ${documents.updatedAt}) = ${sql.param(new Date(data.baseUpdatedAt), documents.updatedAt)}`
+      : undefined;
+    const saved = await tx
+      .update(documents)
+      .set(updates)
+      .where(and(eq(documents.id, documentId), fresh))
+      .returning({ id: documents.id });
+    if (saved.length === 0) throw new ConflictError('The document changed since it was opened');
 
     if (Object.keys(styleUpdates).length > 1) {
       await tx.update(documentStyles).set(styleUpdates).where(eq(documentStyles.documentId, documentId));
