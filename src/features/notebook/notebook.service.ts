@@ -120,10 +120,19 @@ export async function addSource(authorId: string, id: string, input: AddSourceIn
       suffix: input.quote.suffix,
     },
   };
+  const nodes: object[] = [node];
+  if (input.comment) {
+    const lines = input.comment.split(/\n+/).filter((line) => line.trim());
+    nodes.push({
+      type: 'note',
+      attrs: { title: '', color: 'amarelo' },
+      content: lines.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+    });
+  }
   await db
     .update(documents)
     .set({
-      content: sql`jsonb_set(coalesce(${documents.content}, '{"type":"doc"}'::jsonb), '{content}', coalesce(${documents.content}->'content', '[]'::jsonb) || ${JSON.stringify([node])}::jsonb)`,
+      content: sql`jsonb_set(coalesce(${documents.content}, '{"type":"doc"}'::jsonb), '{content}', coalesce(${documents.content}->'content', '[]'::jsonb) || ${JSON.stringify(nodes)}::jsonb)`,
       updatedAt: new Date(),
     })
     .where(eq(documents.id, id));

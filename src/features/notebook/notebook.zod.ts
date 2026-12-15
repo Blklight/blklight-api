@@ -20,6 +20,8 @@ export const addSourceSchema = z.object({
     prefix: z.string().max(64).default(''),
     suffix: z.string().max(64).default(''),
   }),
+  /** The reader's comment on the passage, filed as a note under it. */
+  comment: z.string().trim().max(5000).optional(),
 });
 
 export type CreatePageInput = z.infer<typeof createPageSchema>;

@@ -234,4 +234,45 @@ describe('notebook', () => {
     expect(await links()).toEqual([]);
     expect(await backlinks(c.id)).toEqual([]);
   });
+
+  it('gathers the notes taken while reading, and files one with its comment', async () => {
+    const [category] = await db.select({ id: categories.id }).from(categories).limit(1);
+    const doc = await ok<{ id: string; slug: string }>(
+      await api(intruder, 'POST', '/api/v1/documents', {
+        title: `${PREFIX}annotated`,
+        type: 'article',
+        categoryId: category!.id,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'um trecho lido' }] }] },
+      }),
+    );
+    await ok(await api(intruder, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
+    const anchor = { exact: 'trecho', prefix: 'um ', suffix: ' lido' };
+    await ok(await api(author, 'POST', '/api/v1/annotations', { documentId: doc.id, anchor, text: 'primeira' }));
+    await ok(await api(author, 'POST', '/api/v1/annotations', { documentId: doc.id, anchor, text: 'segunda' }));
+
+    type Group = { documentId: string; document: { slug: string; username: string } | null; notes: { text: string }[] };
+    const reading = async (who: Account) => ok<Group[]>(await api(who, 'GET', '/api/v1/notebook/reading'));
+    const [group] = await reading(author);
+    expect(group!.document).toMatchObject({ slug: doc.slug, username: intruder.username });
+    expect(group!.notes.map((n) => n.text)).toEqual(['primeira', 'segunda']);
+    expect(await reading(intruder)).toEqual([]);
+
+    const page = await newPage('commented');
+    const filed = { username: intruder.username, slug: doc.slug, quote: anchor, comment: 'linha um\n\nlinha dois' };
+    expect((await api(author, 'POST', `/api/v1/notebook/pages/${page.id}/sources`, filed)).statusCode).toBe(201);
+    const saved = await ok<{ content: { content: { type: string; content?: unknown[] }[] } }>(await api(author, 'GET', `/api/v1/documents/${page.id}`));
+    expect(saved.content.content.map((n) => n.type)).toEqual(['source', 'note']);
+    expect(saved.content.content[1]!.content).toHaveLength(2);
+
+    // A new address: the id still finds it. A document out of reach gives nothing away, and the notes stay.
+    await ok(await api(intruder, 'PATCH', `/api/v1/documents/${doc.id}`, { slug: `${PREFIX}moved` }));
+    const where = () => api(author, 'GET', `/api/v1/notebook/documents/${doc.id}`);
+    expect((await ok<{ slug: string }>(await where())).slug).toBe(`${PREFIX}moved`);
+    await db.update(profiles).set({ isPrivate: true }).where(eq(profiles.username, intruder.username));
+    expect((await where()).statusCode).toBe(404);
+    const [closed] = await reading(author);
+    expect(closed!.document).toBeNull();
+    expect(closed!.notes).toHaveLength(2);
+    await db.update(profiles).set({ isPrivate: false }).where(eq(profiles.username, intruder.username));
+  });
 });

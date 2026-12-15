@@ -4,6 +4,7 @@ import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { perUserRateLimit } from '../../utils/rate-limit';
 import { addSourceSchema, createPageSchema, movePageSchema } from './notebook.zod';
 import { getLinks } from './notebook.links';
+import { getDocumentRef, getReading } from './notebook.reading';
 import { addSource, archivePage, createPage, getBacklinks, getTree, movePage } from './notebook.service';
 
 const envelope = {
@@ -41,6 +42,14 @@ export default async function notebookRoutes(app: FastifyInstance) {
 
   app.get('/links', { schema: { summary: 'Links between the notebook pages', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
     reply.send({ data: await getLinks(await author(request)), error: null, message: 'Links retrieved' });
+  });
+
+  app.get('/reading', { schema: { summary: "The reader's notes on documents, by document", tags, response: { 200: listEnvelope } } }, async (request, reply) => {
+    reply.send({ data: await getReading(await author(request)), error: null, message: 'Reading notes retrieved' });
+  });
+
+  app.get('/documents/:id', { schema: { summary: 'Where a filed document is now', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    reply.send({ data: await getDocumentRef(await author(request), request.params.id), error: null, message: 'Document found' });
   });
 
   app.get('/pages/:id/backlinks', { schema: { summary: 'Pages that link to this one, with the paragraphs where they do', tags, params: idParams, response: { 200: listEnvelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
