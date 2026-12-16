@@ -323,6 +323,27 @@
       "when": 1797195968199,
       "tag": "0049_profile_cover_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797276070939,
+      "tag": "0050_notebook_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797365954200,
+      "tag": "0051_giant_professor_monster",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797431489021,
+      "tag": "0052_notebook_app",
+      "breakpoints": true
     }
   ]
 }

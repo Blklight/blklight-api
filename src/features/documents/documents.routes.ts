@@ -11,6 +11,8 @@ import {
   getPublicFeed,
   getPublicDocument,
 } from './documents.service';
+import { NOTEBOOK_PAGE_TYPE } from './documents.schema';
+import { ValidationError } from '../../utils/errors';
 import { profiles } from '../profiles/profiles.schema';
 import { db } from '../../db/index';
 import { eq } from 'drizzle-orm';
@@ -447,6 +449,7 @@ export default async function documentRoutes(app: FastifyInstance) {
 
       const authorId = profileResult[0]!.id;
       const parsed = createDocumentSchema.parse(request.body);
+      if (parsed.type === NOTEBOOK_PAGE_TYPE) throw new ValidationError('Notebook pages are created in the notebook');
       const document = await createDocument(authorId, parsed);
 
       reply.code(201).send({

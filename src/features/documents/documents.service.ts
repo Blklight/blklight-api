@@ -1,11 +1,12 @@
-import { eq, and, isNull, desc, ne } from 'drizzle-orm';
+import { eq, and, isNull, desc, ne, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
-import { documents, documentTypes, documentStyles, NewDocument, NewDocumentStyle } from './documents.schema';
+import { documents, documentTypes, documentStyles, NewDocument, NewDocumentStyle, NOTEBOOK_PAGE_TYPE } from './documents.schema';
 import { profiles } from '../profiles/profiles.schema';
 import { documentTags } from '../tags/tags.schema';
 import { signDocument } from '../signatures/signatures.service';
-import { ValidationError, NotFoundError } from '../../utils/errors';
+import { syncPageLinks } from '../notebook/notebook.links';
+import { ConflictError, ValidationError, NotFoundError } from '../../utils/errors';
 import { generateSlug, resolveUniqueSlug } from '../../utils/slug';
 import { getDocumentTags, setDocumentTags } from '../tags/tags.service';
 import { getDocumentCategory, setDocumentCategory, removeDocumentCategory } from '../categories/categories.service';
@@ -192,6 +193,11 @@ async function resolveOrganizationIdForUpdate(
   return org.id;
 }
 
+async function pageTypeId(): Promise<string | undefined> {
+  const [row] = await db.select({ id: documentTypes.id }).from(documentTypes).where(eq(documentTypes.name, NOTEBOOK_PAGE_TYPE)).limit(1);
+  return row?.id;
+}
+
 export async function createDocument(
   authorId: string,
   data: CreateDocumentInput
@@ -316,6 +322,10 @@ export async function updateDocument(
       throw new ValidationError('Invalid document type');
     }
     if (data.type === 'contract') await requireAppActive(authorId, 'contracts');
+    // A notebook page lives in the notebook tree: it can't become another type, nor another type a page.
+    if ((data.type === NOTEBOOK_PAGE_TYPE) !== (existingDoc.typeId === (await pageTypeId()))) {
+      throw new ValidationError('A notebook page keeps its type');
+    }
     updates.typeId = typeResult[0]!.id;
   }
 
@@ -372,7 +382,16 @@ export async function updateDocument(
   }
 
   await db.transaction(async (tx) => {
-    await tx.update(documents).set(updates).where(eq(documents.id, documentId));
+    const fresh = data.baseUpdatedAt
+      ? sql`date_trunc('milliseconds', ${documents.updatedAt}) = ${sql.param(new Date(data.baseUpdatedAt), documents.updatedAt)}`
+      : undefined;
+    const saved = await tx
+      .update(documents)
+      .set(updates)
+      .where(and(eq(documents.id, documentId), fresh))
+      .returning({ id: documents.id });
+    if (saved.length === 0) throw new ConflictError('The document changed since it was opened');
+    if (data.content !== undefined) await syncPageLinks(tx, authorId, documentId, data.content);
 
     if (Object.keys(styleUpdates).length > 1) {
       await tx.update(documentStyles).set(styleUpdates).where(eq(documentStyles.documentId, documentId));
@@ -425,6 +444,9 @@ export async function publishDocument(
     .limit(1);
   if (type?.name === 'contract') {
     throw new ValidationError('Contracts are not published');
+  }
+  if (type?.name === NOTEBOOK_PAGE_TYPE) {
+    throw new ValidationError('Notebook pages are private and never published');
   }
 
   if (existingDoc.status === 'published') {
@@ -534,6 +556,7 @@ export async function getMyDocuments(
     .where(and(
       eq(documents.authorId, authorId),
       isNull(documents.deletedAt),
+      ne(documentTypes.name, NOTEBOOK_PAGE_TYPE),
       excludeType ? ne(documentTypes.name, excludeType) : undefined,
     ))
     .orderBy(desc(documents.updatedAt))

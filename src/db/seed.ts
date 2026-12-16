@@ -726,6 +726,8 @@ const platformAppsData = [
   { slug: 'invoices', name: 'Invoices', description: 'Branded quotes and invoices, clients and pending payments' },
   // Also created by migration 0043.
   { slug: 'contracts', name: 'Contracts & signatures', description: 'Contracts sent by link, signed and sealed' },
+  // Also created by migration 0052.
+  { slug: 'notebook', name: 'Notebook', description: 'Private pages to study, linked to each other and to what you read' },
 ];
 
 async function seedPlatformApps() {

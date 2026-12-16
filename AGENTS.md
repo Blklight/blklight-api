@@ -88,6 +88,13 @@ Verified 2026-10-02: the 63 sessions that existed on the dev DB were preserved, 
 63 with `family_id = id` and zero NULLs, and the file also applies cleanly to a
 database created from zero with `db:migrate` alone.
 
+### 0050 — notebook pages (generated + hand-added type row)
+
+`0050_notebook_pages.sql` was produced by `drizzle-kit generate` (`notebook_pages`
+table) and then hand-edited to append one idempotent `INSERT ... ON CONFLICT DO
+NOTHING` that creates the private `page` document type. It stays in
+`_journal.json` and is applied by `db:migrate`; the header documents the addition.
+
 ### manual/0001 — invalidate legacy plaintext refresh tokens (manual, not journaled)
 
 `drizzle/migrations/manual/0001_invalidate_legacy_plaintext_refresh_tokens.sql` runs a
