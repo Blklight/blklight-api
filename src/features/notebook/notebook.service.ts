@@ -1,6 +1,10 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from '../../db/index';
-import { documents, NOTEBOOK_PAGE_TYPE } from '../documents/documents.schema';
+import { documents, documentStyles, NOTEBOOK_PAGE_TYPE } from '../documents/documents.schema';
+import { annotations } from '../annotations/annotations.schema';
+import { documentCategories } from '../categories/categories.schema';
+import { highlights } from '../highlights/highlights.schema';
+import { documentTags } from '../tags/tags.schema';
 import { createDocument } from '../documents/documents.service';
 import { getPublicDocument } from '../documents/documents.read.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
@@ -146,6 +150,29 @@ export async function restorePage(authorId: string, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.update(notebookPages).set({ archivedAt: null }).where(inArray(notebookPages.documentId, archivedBranch(nodes, node)));
     await tx.update(notebookPages).set({ parentId, position }).where(eq(notebookPages.documentId, id));
+  });
+}
+
+/**
+ * Deletes an archived page and what was archived with it, for good. A page archived on its own from inside it
+ * stays archived, at the top: the person did not choose to delete that one.
+ * shortcut: uploaded images stay in the bucket, another document may show them; remove them in the orphan cleanup.
+ */
+export async function deletePage(authorId: string, id: string): Promise<void> {
+  const nodes = await loadNodes(authorId);
+  const node = nodes.find((n) => n.id === id && n.archivedAt);
+  if (!node) throw new NotFoundError('Archived page not found');
+  const ids = archivedBranch(nodes, node);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(notebookPages)
+      .set({ parentId: null })
+      .where(and(inArray(notebookPages.parentId, ids), notInArray(notebookPages.documentId, ids)));
+    for (const table of [annotations, highlights, documentTags, documentCategories, documentStyles]) {
+      await tx.delete(table).where(inArray(table.documentId, ids));
+    }
+    // The tree nodes and the links to and from the pages go with the documents.
+    await tx.delete(documents).where(inArray(documents.id, ids));
   });
 }
 

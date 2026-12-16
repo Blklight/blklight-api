@@ -7,7 +7,7 @@ import { addSourceSchema, createPageSchema, movePageSchema, searchSchema } from 
 import { searchPages } from './notebook.search';
 import { getLinks } from './notebook.links';
 import { getDocumentRef, getReading } from './notebook.reading';
-import { addSource, archivePage, createPage, getArchived, getBacklinks, getTree, movePage, restorePage } from './notebook.service';
+import { addSource, archivePage, createPage, deletePage, getArchived, getBacklinks, getTree, movePage, restorePage } from './notebook.service';
 
 const envelope = {
   type: 'object',
@@ -88,6 +88,11 @@ export default async function notebookRoutes(app: FastifyInstance) {
   app.patch('/pages/:id/restore', { config: write, schema: { summary: 'Restore an archived page and what was archived with it', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
     await restorePage(await author(request), request.params.id);
     reply.send({ data: null, error: null, message: 'Page restored' });
+  });
+
+  app.delete('/pages/:id', { config: write, schema: { summary: 'Delete an archived page and what was archived with it, for good', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    await deletePage(await author(request), request.params.id);
+    reply.send({ data: null, error: null, message: 'Page deleted' });
   });
 
   app.post('/pages/:id/sources', { config: write, schema: { summary: 'File a passage of a published document at the end of a page', tags, params: idParams, body: toJsonSchema(addSourceSchema), response: { 201: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {

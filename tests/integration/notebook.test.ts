@@ -172,6 +172,39 @@ describe('notebook', () => {
     expect((await restore(root.id)).statusCode).toBe(404);
   });
 
+  it('deletes an archived page for good, with what was archived with it and nothing else', async () => {
+    const root = await newPage('d');
+    const kid = await newPage('d-kid', root.id);
+    const apart = await newPage('d-apart', root.id);
+    const apartKid = await newPage('d-apart-kid', apart.id);
+    const other = await newPage('d-other');
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${root.id}`, { tags: ['segredo'] }));
+    await ok(await api(author, 'PATCH', `/api/v1/documents/${other.id}`, {
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'pageLink', attrs: { pageId: root.id } }] }] },
+    }));
+    const archive = async (id: string) => ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${id}/archive`));
+    const remove = (id: string, who = author) => api(who, 'DELETE', `/api/v1/notebook/pages/${id}`);
+    const ids = [root.id, kid.id, apart.id, apartKid.id, other.id];
+    const left = async () =>
+      (await sql`select id from documents where id in ${sql(ids)}`).map((r) => r.id).sort();
+
+    expect((await remove(root.id)).statusCode).toBe(404); // still in the notebook
+    await archive(apart.id);
+    await archive(root.id);
+    expect((await remove(root.id, intruder)).statusCode).toBe(404);
+    expect(await left()).toEqual([...ids].sort());
+
+    await ok(await remove(root.id));
+    expect(await left()).toEqual([apart.id, apartKid.id, other.id].sort());
+    expect(await sql`select 1 from document_tags where document_id = ${root.id}`).toHaveLength(0);
+    expect(await sql`select 1 from document_links where to_id = ${root.id}`).toHaveLength(0);
+    expect((await remove(root.id)).statusCode).toBe(404);
+
+    // Archived on its own before: still there, with its page, and it can come back.
+    await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${apart.id}/restore`));
+    expect(childrenIds(await tree(author), apart.id)).toEqual([apartKid.id]);
+  });
+
   it('keeps pages private: no publishing, no listing, no access for others', async () => {
     const page = await newPage('private');
     await ok(await api(author, 'PATCH', `/api/v1/documents/${page.id}`, {
