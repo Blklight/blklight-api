@@ -8,7 +8,7 @@ import { type Backlink, findBacklinks } from './notebook.links';
 import { notebookPages } from './notebook.schema';
 import type { AddSourceInput, CreatePageInput, MovePageInput } from './notebook.zod';
 
-type Node = { id: string; parentId: string | null; position: number; archivedAt: Date | null };
+type Node = { id: string; title: string; parentId: string | null; position: number; archivedAt: Date | null };
 
 export interface TreePage {
   id: string;
@@ -21,7 +21,7 @@ export interface TreePage {
 /** Every node of the author's tree, archived ones included (moves and archiving need the whole shape). */
 async function loadNodes(authorId: string): Promise<Node[]> {
   return db
-    .select({ id: notebookPages.documentId, parentId: notebookPages.parentId, position: notebookPages.position, archivedAt: notebookPages.archivedAt })
+    .select({ id: notebookPages.documentId, title: documents.title, parentId: notebookPages.parentId, position: notebookPages.position, archivedAt: notebookPages.archivedAt })
     .from(notebookPages)
     .innerJoin(documents, eq(documents.id, notebookPages.documentId))
     .where(and(eq(documents.authorId, authorId), isNull(documents.deletedAt)));
@@ -96,6 +96,57 @@ export async function archivePage(authorId: string, id: string): Promise<void> {
     .update(notebookPages)
     .set({ archivedAt: new Date() })
     .where(and(inArray(notebookPages.documentId, branch(nodes, id)), isNull(notebookPages.archivedAt)));
+}
+
+/** The archived node and what left the notebook with it (one archiving stamps one date on the whole branch). */
+function archivedBranch(nodes: Node[], root: Node): string[] {
+  const ids = [root.id];
+  for (let i = 0; i < ids.length; i++) {
+    for (const n of nodes) if (n.parentId === ids[i] && n.archivedAt?.getTime() === root.archivedAt?.getTime()) ids.push(n.id);
+  }
+  return ids;
+}
+
+export interface ArchivedPage {
+  id: string;
+  title: string;
+  archivedAt: Date;
+  /** Pages that left with it and come back with it. */
+  inside: number;
+  /** Where it goes back to; null for the top of the notebook (it was there, or its parent is archived too). */
+  parent: { id: string; title: string } | null;
+}
+
+/** One entry for each archiving, the last first; pages taken along with it are only counted. */
+export async function getArchived(authorId: string): Promise<ArchivedPage[]> {
+  const nodes = await loadNodes(authorId);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const roots = nodes
+    .filter((n) => n.archivedAt && byId.get(n.parentId ?? '')?.archivedAt?.getTime() !== n.archivedAt.getTime())
+    .sort((a, b) => b.archivedAt!.getTime() - a.archivedAt!.getTime());
+  return roots.map((n) => {
+    const parent = byId.get(n.parentId ?? '');
+    return {
+      id: n.id,
+      title: n.title,
+      archivedAt: n.archivedAt!,
+      inside: archivedBranch(nodes, n).length - 1,
+      parent: parent && !parent.archivedAt ? { id: parent.id, title: parent.title } : null,
+    };
+  });
+}
+
+/** Brings back a page with what was archived along with it, last among its siblings; at the top when its parent is gone. */
+export async function restorePage(authorId: string, id: string): Promise<void> {
+  const nodes = await loadNodes(authorId);
+  const node = nodes.find((n) => n.id === id && n.archivedAt);
+  if (!node) throw new NotFoundError('Archived page not found');
+  const parentId = nodes.find((n) => n.id === node.parentId && !n.archivedAt)?.id ?? null;
+  const position = Math.max(-1, ...nodes.filter((n) => n.parentId === parentId && !n.archivedAt).map((n) => n.position)) + 1;
+  await db.transaction(async (tx) => {
+    await tx.update(notebookPages).set({ archivedAt: null }).where(inArray(notebookPages.documentId, archivedBranch(nodes, node)));
+    await tx.update(notebookPages).set({ parentId, position }).where(eq(notebookPages.documentId, id));
+  });
 }
 
 /**

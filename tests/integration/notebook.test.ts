@@ -137,6 +137,41 @@ describe('notebook', () => {
     expect((await api(author, 'POST', '/api/v1/notebook/pages', { title: 'x', parentId: a1.id })).statusCode).toBe(404);
   });
 
+  it('restores what was archived together, where it was or at the top', async () => {
+    type Archived = { id: string; inside: number; parent: { id: string } | null };
+    const root = await newPage('r');
+    const kid = await newPage('r-kid', root.id);
+    const grandkid = await newPage('r-grandkid', kid.id);
+    const alone = await newPage('r-alone', root.id);
+    const archive = async (id: string) => ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${id}/archive`));
+    const restore = (id: string, who = author) => api(who, 'PATCH', `/api/v1/notebook/pages/${id}/restore`);
+    const mine = new Set([root.id, kid.id, grandkid.id, alone.id]);
+    const archived = async () =>
+      (await ok<Archived[]>(await api(author, 'GET', '/api/v1/notebook/archived')))
+        .filter((p) => mine.has(p.id))
+        .map((p) => [p.id, p.inside, p.parent?.id ?? null]);
+
+    await archive(kid.id);
+    expect(await archived()).toEqual([[kid.id, 1, root.id]]);
+    expect((await restore(kid.id, intruder)).statusCode).toBe(404);
+    expect(await ok(await api(intruder, 'GET', '/api/v1/notebook/archived'))).toEqual([]);
+
+    await archive(root.id);
+    expect(await archived()).toEqual([[root.id, 1, null], [kid.id, 1, null]]);
+
+    // Its parent is still archived: it comes back at the top, with its own page inside.
+    await ok(await restore(kid.id));
+    let pages = await tree(author);
+    expect(childrenIds(pages, null).at(-1)).toBe(kid.id);
+    expect(childrenIds(pages, kid.id)).toEqual([grandkid.id]);
+
+    await ok(await restore(root.id));
+    pages = await tree(author);
+    expect(childrenIds(pages, root.id)).toEqual([alone.id]);
+    expect(await archived()).toEqual([]);
+    expect((await restore(root.id)).statusCode).toBe(404);
+  });
+
   it('keeps pages private: no publishing, no listing, no access for others', async () => {
     const page = await newPage('private');
     await ok(await api(author, 'PATCH', `/api/v1/documents/${page.id}`, {

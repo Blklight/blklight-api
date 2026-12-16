@@ -7,7 +7,7 @@ import { addSourceSchema, createPageSchema, movePageSchema, searchSchema } from 
 import { searchPages } from './notebook.search';
 import { getLinks } from './notebook.links';
 import { getDocumentRef, getReading } from './notebook.reading';
-import { addSource, archivePage, createPage, getBacklinks, getTree, movePage } from './notebook.service';
+import { addSource, archivePage, createPage, getArchived, getBacklinks, getTree, movePage, restorePage } from './notebook.service';
 
 const envelope = {
   type: 'object',
@@ -45,6 +45,10 @@ export default async function notebookRoutes(app: FastifyInstance) {
     reply.send({ data: await getTree(await author(request)), error: null, message: 'Tree retrieved' });
   });
 
+  app.get('/archived', { schema: { summary: 'Archived pages, one entry for each archiving', tags, response: { 200: listEnvelope } } }, async (request, reply) => {
+    reply.send({ data: await getArchived(await author(request)), error: null, message: 'Archived pages retrieved' });
+  });
+
   app.get('/search', { schema: { summary: 'Search the notebook pages, title and text', tags, querystring: toJsonSchema(searchSchema), response: { 200: listEnvelope } } }, async (request, reply) => {
     const { q } = searchSchema.parse(request.query);
     reply.send({ data: await searchPages(await author(request), q), error: null, message: 'Pages found' });
@@ -79,6 +83,11 @@ export default async function notebookRoutes(app: FastifyInstance) {
   app.patch('/pages/:id/archive', { config: write, schema: { summary: 'Archive a page and its children', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
     await archivePage(await author(request), request.params.id);
     reply.send({ data: null, error: null, message: 'Page archived' });
+  });
+
+  app.patch('/pages/:id/restore', { config: write, schema: { summary: 'Restore an archived page and what was archived with it', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
+    await restorePage(await author(request), request.params.id);
+    reply.send({ data: null, error: null, message: 'Page restored' });
   });
 
   app.post('/pages/:id/sources', { config: write, schema: { summary: 'File a passage of a published document at the end of a page', tags, params: idParams, body: toJsonSchema(addSourceSchema), response: { 201: envelope } } }, async (request: P<{ id: string }>, reply: FastifyReply) => {
