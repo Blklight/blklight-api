@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { perUserRateLimit } from '../../utils/rate-limit';
+import { requireAppActive } from '../platform-apps/platform-apps.service';
 import { addSourceSchema, createPageSchema, movePageSchema, searchSchema } from './notebook.zod';
 import { searchPages } from './notebook.search';
 import { getLinks } from './notebook.links';
@@ -31,10 +32,13 @@ const write = { rateLimit: perUserRateLimit(120) };
 type P<T> = FastifyRequest<{ Params: T }>;
 const author = (request: FastifyRequest) => resolveProfileIdFromUserId(request.user.userId);
 
-/** The owner's private notebook: a tree of `page` documents. Page content saves through /documents. */
+/** The owner's private notebook, a platform app: a tree of `page` documents. Page content saves through /documents. */
 export default async function notebookRoutes(app: FastifyInstance) {
   app.addHook('preHandler', async (request, reply) => {
     await app.authenticate(request, reply);
+    // authenticate answers 401 without throwing; stop there.
+    if (reply.sent) return;
+    await requireAppActive(await author(request), 'notebook');
   });
 
   app.get('/tree', { schema: { summary: 'The notebook page tree', tags, response: { 200: listEnvelope } } }, async (request, reply) => {

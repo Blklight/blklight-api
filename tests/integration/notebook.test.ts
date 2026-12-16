@@ -99,6 +99,7 @@ beforeAll(async () => {
   categoryId = category!.id;
   author = await createAccount('author');
   intruder = await createAccount('intruder');
+  for (const who of [author, intruder]) await ok(await api(who, 'POST', '/api/v1/platform-apps/me', { apps: ['notebook'] }));
 });
 
 afterAll(async () => {
@@ -299,5 +300,26 @@ describe('notebook', () => {
 
     await ok(await api(author, 'PATCH', `/api/v1/notebook/pages/${body.id}/archive`));
     expect((await search(author, 'metodo zyx')).map((h) => h.id)).toEqual([named.id]);
+  });
+
+  it('is an app: closed until activated, and turning it off keeps the pages', async () => {
+    const newcomer = await createAccount('newcomer');
+    for (const path of ['tree', 'search?q=ab', 'reading', 'links']) {
+      const response = await api(newcomer, 'GET', `/api/v1/notebook/${path}`);
+      expect(response.statusCode, path).toBe(403);
+      expect(response.json().error.code).toBe('APP_NOT_ACTIVE');
+    }
+    expect((await api(newcomer, 'POST', '/api/v1/notebook/pages', { title: 'x' })).statusCode).toBe(403);
+
+    const activate = () => api(newcomer, 'POST', '/api/v1/platform-apps/me', { apps: ['notebook'] });
+    await ok(await activate());
+    const page = await ok<Page>(await api(newcomer, 'POST', '/api/v1/notebook/pages', { title: 'minha' }));
+
+    const [active] = await ok<{ id: string }[]>(await api(newcomer, 'GET', '/api/v1/platform-apps/me'));
+    expect((await api(newcomer, 'DELETE', `/api/v1/platform-apps/me/${active!.id}`)).statusCode).toBeLessThan(300);
+    expect((await api(newcomer, 'GET', '/api/v1/notebook/tree')).statusCode).toBe(403);
+
+    await ok(await activate());
+    expect((await tree(newcomer)).map((p) => p.id)).toEqual([page.id]);
   });
 });

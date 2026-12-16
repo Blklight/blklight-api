@@ -337,6 +337,13 @@
       "when": 1797365954200,
       "tag": "0051_giant_professor_monster",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797431489021,
+      "tag": "0052_notebook_app",
+      "breakpoints": true
     }
   ]
 }
