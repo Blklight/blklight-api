@@ -12,7 +12,7 @@ import { getFollowStatus } from '../follows/follows.service';
 import { follows } from '../follows/follows.schema';
 import { getDocumentTags } from '../tags/tags.service';
 import { getDocumentCategory } from '../categories/categories.service';
-import { getExercises } from '../tutorial-exercises/tutorial-exercises.service';
+import { getPublicExercises } from '../tutorial-exercises/tutorial-exercises.service';
 import {
   resolveOrganizationForViewer,
   getOrganizationByOrgname,
@@ -572,7 +572,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
   };
 
   if (doc.typeName === 'tutorial') {
-    result.exercises = await getExercises(doc.id);
+    result.exercises = await getPublicExercises(doc.id);
   }
 
   return result;

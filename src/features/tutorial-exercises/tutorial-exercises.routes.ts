@@ -1,16 +1,16 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { toJsonSchema } from '../../utils/json-schema';
 import { perUserRateLimit } from '../../utils/rate-limit';
-import { createExerciseSchema, updateExerciseSchema, submitAnswerSchema } from './tutorial-exercises.zod';
+import { createExerciseSchema, updateExerciseSchema, reorderExercisesSchema, submitAnswerSchema } from './tutorial-exercises.zod';
 import {
   createExercise,
   updateExercise,
   deleteExercise,
   getExercises,
+  reorderExercises,
   submitAnswer,
 } from './tutorial-exercises.service';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
-import { requireFeature } from '../../config/features';
 
 interface JwtPayload {
   userId: string;
@@ -107,6 +107,41 @@ export default async function tutorialExerciseRoutes(app: FastifyInstance) {
       data: exercise,
       error: null,
       message: 'Exercise created',
+    });
+  });
+
+  app.patch('/documents/:id/exercises/reorder', {
+    schema: {
+      summary: "Put a document's exercises in a new order",
+      tags: ['tutorial-exercises'],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: toJsonSchema(reorderExercisesSchema),
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: { type: 'null' },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const profileId = await resolveProfileIdFromUserId(request.user.userId);
+    const { ids } = reorderExercisesSchema.parse(request.body);
+    await reorderExercises(profileId, request.params.id, ids);
+
+    reply.send({
+      data: null,
+      error: null,
+      message: 'Exercises reordered',
     });
   });
 
@@ -217,8 +252,6 @@ export default async function tutorialExerciseRoutes(app: FastifyInstance) {
       },
     },
   }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-    requireFeature('codeSandbox');
-
     const { userId } = request.user;
     const { id } = request.params;
 
