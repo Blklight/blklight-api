@@ -14,7 +14,7 @@ export const trails = pgTable('trails', {
   status: text('status').default('draft').notNull(),
   title: text('title').notNull(),
   description: text('description'),
-  /** Printed on the dossier cover (e.g. TRL-004). */
+  /** Printed on the dossier cover (e.g. TRL-004): numbered per author by the service, never typed. */
   code: text('code'),
   slug: text('slug').notNull(),
   authorship: jsonb('authorship'),

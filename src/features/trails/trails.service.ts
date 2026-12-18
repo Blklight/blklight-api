@@ -203,6 +203,19 @@ async function renumber(tx: Tx, trailId: string, order: string[]): Promise<void>
   }
 }
 
+/**
+ * The author's next cover code. Deleted trails count too, so a number is never
+ * used twice; the lock keeps two trails created at once from sharing one.
+ */
+async function nextCode(tx: Tx, authorId: string): Promise<string> {
+  await tx.select({ id: profiles.id }).from(profiles).where(eq(profiles.id, authorId)).for('update');
+  const [row] = await tx
+    .select({ max: sql<number>`coalesce(max(substring(${trails.code} from '^TRL-([0-9]{1,6})$')::int), 0)` })
+    .from(trails)
+    .where(eq(trails.authorId, authorId));
+  return `TRL-${String(Number(row?.max ?? 0) + 1).padStart(3, '0')}`;
+}
+
 const touch = (id: string) => db.update(trails).set({ updatedAt: new Date() }).where(eq(trails.id, id));
 
 /* Trail */
@@ -210,21 +223,25 @@ const touch = (id: string) => db.update(trails).set({ updatedAt: new Date() }).w
 export async function createTrail(authorId: string, data: CreateTrailInput): Promise<Trail> {
   if (data.categoryId) await assertCategory(data.categoryId);
   const now = new Date();
-  const [trail] = await db
-    .insert(trails)
-    .values({
-      id: createId(),
-      authorId,
-      title: data.title,
-      description: data.description ?? null,
-      code: data.code ?? null,
-      slug: await uniqueSlug(authorId, slugify(data.title)),
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  if (data.categoryId) await setCategory(trail!.id, data.categoryId);
-  return trail!;
+  const slug = await uniqueSlug(authorId, slugify(data.title));
+  const trail = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(trails)
+      .values({
+        id: createId(),
+        authorId,
+        title: data.title,
+        description: data.description ?? null,
+        code: await nextCode(tx, authorId),
+        slug,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return created!;
+  });
+  if (data.categoryId) await setCategory(trail.id, data.categoryId);
+  return trail;
 }
 
 /** The slug follows the title only while the trail is a draft: a published address stays put. */
@@ -237,10 +254,14 @@ export async function updateTrail(authorId: string, id: string, data: UpdateTrai
     if (trail.status !== 'published') updates.slug = await uniqueSlug(authorId, slugify(data.title), id);
   }
   if (data.description !== undefined) updates.description = data.description;
-  if (data.code !== undefined) updates.code = data.code;
-  const [updated] = await db.update(trails).set(updates).where(eq(trails.id, id)).returning();
+  const updated = await db.transaction(async (tx) => {
+    // A trail from before codes were automatic gets its own on the first edit.
+    if (!trail.code) updates.code = await nextCode(tx, authorId);
+    const [row] = await tx.update(trails).set(updates).where(eq(trails.id, id)).returning();
+    return row!;
+  });
   if (data.categoryId !== undefined) await setCategory(id, data.categoryId);
-  return updated!;
+  return updated;
 }
 
 export async function publishTrail(authorId: string, id: string): Promise<Trail> {

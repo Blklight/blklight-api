@@ -119,7 +119,7 @@ afterAll(async () => {
 describe('trails', () => {
   it('files chapters under sections and returns them in the public trail', async () => {
     const trail = await ok<{ id: string; slug: string; code: string | null }>(
-      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trilha`, categoryId, code: 'TRL-001' })
+      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trilha`, categoryId })
     );
     expect(trail.code).toBe('TRL-001');
 
@@ -288,7 +288,7 @@ describe('trails', () => {
       })
     );
     await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
-    const published = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}shelf`, categoryId, code: 'TRL-009' }));
+    const published = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}shelf`, categoryId }));
     await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/sections`, { title: 'A', color: '#112233' }));
     await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/items`, { documentId: doc.id }));
     await ok(await api(owner, 'PATCH', `/api/v1/trails/${published.id}/publish`));
@@ -298,7 +298,7 @@ describe('trails', () => {
       await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)
     );
     expect(shelf.author.username).toBe(owner.username);
-    expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-009', itemCount: 1, colors: ['#112233'] })]);
+    expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-001', itemCount: 1, colors: ['#112233'] })]);
     expect(shelf.trails[0]).toMatchObject({ sections: [{ title: 'A', color: '#112233' }] });
     expect(shelf.trails[0]).not.toHaveProperty('progress');
 
@@ -313,6 +313,24 @@ describe('trails', () => {
     await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     expect((await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(404);
     expect((await api(owner, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(200);
+  });
+
+  it('numbers the trails per author, never repeats a number, and ignores a code sent by the client', async () => {
+    const owner = await createAccount(`code${Math.random().toString(36).slice(2, 6)}`);
+    type Created = { id: string; code: string };
+    const create = async (extra = {}) =>
+      ok<Created>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}code`, ...extra }));
+    const first = await create({ code: 'TRL-900' });
+    expect(first.code).toBe('TRL-001');
+    const last = await create();
+    await ok(await api(owner, 'DELETE', `/api/v1/trails/${last.id}`));
+    expect((await create()).code).toBe('TRL-003');
+
+    const edited = await ok<Created>(await api(owner, 'PATCH', `/api/v1/trails/${first.id}`, { title: 'x', code: 'TRL-003' }));
+    expect(edited.code).toBe('TRL-001');
+
+    const together = await Promise.all([1, 2, 3].map((n) => create({ title: `${PREFIX}code-${n}` })));
+    expect(together.map((t) => t.code).sort()).toEqual(['TRL-004', 'TRL-005', 'TRL-006']);
   });
 
   describe('planning with drafts', () => {

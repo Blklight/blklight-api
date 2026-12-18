@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-/** Dossier cover code, e.g. TRL-004. */
-const codeSchema = z.string().trim().min(1).max(20).regex(/^[A-Za-z0-9-]+$/, 'Code must be letters, digits and hyphens');
-
 /**
  * Tab color. Rendered as a CSS value, so only plain colors pass: hex or
  * oklch() with bare numbers (no url(), var() or other functions).
@@ -20,7 +17,6 @@ export const trailStampSchema = z.enum(['required', 'deliver', 'reviewed', 'opti
 export const createTrailSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(200),
   description: z.string().max(500).nullable().optional(),
-  code: codeSchema.nullable().optional(),
   categoryId: z.string().nullable().optional(),
 });
 
