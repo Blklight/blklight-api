@@ -14,6 +14,8 @@ import type { CreateExerciseInput, UpdateExerciseInput, SubmitAnswerInput } from
 export interface SubmissionResult {
   isCorrect: boolean;
   attemptsCount: number;
+  /** Quizzes: why the chosen option is right or wrong; null on quizzes from before explanations. */
+  explanation?: string | null;
 }
 
 async function getDocumentAuthorId(documentId: string): Promise<string | null> {
@@ -233,7 +235,7 @@ async function orderedExercises(documentId: string): Promise<TutorialExercise[]>
 }
 
 function withoutAnswer(exercise: TutorialExercise): TutorialExercise {
-  const { expectedOutput, correctIndex, ...data } = exercise.data as Record<string, unknown>;
+  const { expectedOutput, correctIndex, explanations, ...data } = exercise.data as Record<string, unknown>;
   return { ...exercise, data };
 }
 
@@ -248,8 +250,8 @@ export async function getPublicExercises(documentId: string): Promise<TutorialEx
 }
 
 /**
- * A document's exercises for a signed-in profile, each with whether that profile solved it. Only the author gets
- * the answers.
+ * A document's exercises for a signed-in profile, each with whether that profile solved it. The author gets every
+ * answer, and a reader those of what they solved.
  * @param documentId - The document ID
  * @param viewerProfileId - Profile reading the exercises; only the author can read a draft's
  * @returns Exercises in the author's order
@@ -280,7 +282,7 @@ export async function getExercises(
   );
 
   return exercises.map((ex) => ({
-    ...(authorId === viewerProfileId ? ex : withoutAnswer(ex)),
+    ...(authorId === viewerProfileId || solved.has(ex.id) ? ex : withoutAnswer(ex)),
     solved: solved.has(ex.id),
   }));
 }
@@ -315,10 +317,15 @@ export async function submitAnswer(
   const data = exercise.data as Record<string, unknown>;
 
   let isCorrect = false;
+  let feedback: Pick<SubmissionResult, 'explanation'> = {};
 
   if (submission.type === 'quiz') {
     const correctIndex = data.correctIndex as number;
+    if (submission.answerIndex >= (data.options as string[]).length) {
+      throw new ValidationError('The answer must be one of the options');
+    }
     isCorrect = submission.answerIndex === correctIndex;
+    feedback = { explanation: (data.explanations as string[] | undefined)?.[submission.answerIndex] ?? null };
   } else if (submission.type === 'practice') {
     // The reader compares with the expected result and says it is done.
     isCorrect = true;
@@ -357,7 +364,7 @@ export async function submitAnswer(
       .set({ attempts: updatedAttempts as unknown, updatedAt: new Date() })
       .where(eq(exerciseSubmissions.id, current.id));
 
-    return { isCorrect, attemptsCount: updatedAttempts.length };
+    return { isCorrect, attemptsCount: updatedAttempts.length, ...feedback };
   }
 
   const newSubmission = {
@@ -371,5 +378,5 @@ export async function submitAnswer(
 
   await db.insert(exerciseSubmissions).values(newSubmission);
 
-  return { isCorrect, attemptsCount: 1 };
+  return { isCorrect, attemptsCount: 1, ...feedback };
 }

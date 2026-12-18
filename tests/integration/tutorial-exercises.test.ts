@@ -128,7 +128,7 @@ interface Exercise {
 const QUIZ = {
   type: 'quiz',
   level: 'intermediate',
-  data: { question: 'Qual?', options: ['a', 'b'], correctIndex: 1, code: null, imageUrl: null },
+  data: { question: 'Qual?', options: ['a', 'b'], correctIndex: 1, explanations: ['porque não', 'porque sim'], code: null },
 };
 const PRACTICE = {
   type: 'practice',
@@ -156,27 +156,31 @@ describe('tutorial exercises', () => {
       [quiz.id, 'intermediate', false],
       [practice.id, 'beginner', false],
     ]);
-    expect(JSON.stringify(seen)).not.toContain('correctIndex');
+    expect(JSON.stringify(seen)).not.toMatch(/correctIndex|explanations/);
 
     // The sandbox switch is off in this suite: it must not stop quizzes and practices.
-    const wrong = await ok<{ isCorrect: boolean }>(await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 0 }));
-    expect(wrong.isCorrect).toBe(false);
+    const wrong = await ok(await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 0 }));
+    expect(wrong).toEqual({ isCorrect: false, attemptsCount: 1, explanation: 'porque não' });
+    expect((await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 2 })).statusCode).toBe(400);
     expect((await list(intruder, doc))[0]!.solved).toBe(false);
     expect(await ok(await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 1 }))).toEqual({
       isCorrect: true,
       attemptsCount: 2,
+      explanation: 'porque sim',
     });
     await ok(await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 0 }));
     await ok(await submit(intruder, practice.id, { type: 'practice' }));
     expect((await list(intruder, doc)).map((e) => e.solved)).toEqual([true, true]);
     expect((await list(author, doc)).map((e) => e.solved)).toEqual([false, false]);
+    // What a reader solved comes back with its answer, to be read again.
+    expect((await list(intruder, doc))[0]!.data).toEqual(QUIZ.data);
 
     const [row] = await sql<{ slug: string }[]>`SELECT slug FROM documents WHERE id = ${doc}`;
     const url = `/api/v1/documents/${author.username}/${row!.slug}`;
     for (const reader of [null, author]) {
       const page = await api(reader, 'GET', url);
       expect((await ok<{ exercises: Exercise[] }>(page)).exercises).toHaveLength(2);
-      expect(page.body).not.toContain('correctIndex');
+      expect(page.body).not.toMatch(/correctIndex|explanations/);
     }
   });
 
@@ -204,21 +208,23 @@ describe('tutorial exercises', () => {
     const doc = await publishedDoc('validacao', 'tutorial');
     const bad = [
       { ...QUIZ, data: { ...QUIZ.data, correctIndex: 2 } },
-      { ...QUIZ, data: { ...QUIZ.data, imageUrl: 'javascript:alert(1)' } },
+      { ...QUIZ, data: { ...QUIZ.data, explanations: ['só uma', ''] } },
+      { ...QUIZ, data: { ...QUIZ.data, options: ['a', 'b', 'c'] } },
+      { ...PRACTICE, data: { ...PRACTICE.data, resultImageUrl: 'javascript:alert(1)' } },
       { ...PRACTICE, level: 'impossible' },
     ];
     for (const body of bad) {
       expect((await api(author, 'POST', `/api/v1/documents/${doc}/exercises`, body)).statusCode).toBe(400);
     }
 
-    const quiz = await add(doc, { ...QUIZ, data: { ...QUIZ.data, imageUrl: 'https://x.test/a.png' } });
+    const quiz = await add(doc, { ...QUIZ, data: { ...QUIZ.data, code: { language: null, text: 'x' } } });
     const patch = (body: unknown) => api(author, 'PATCH', `/api/v1/exercises/${quiz.id}`, body);
     expect((await patch({ type: 'quiz', data: { correctIndex: 5 } })).statusCode).toBe(400);
     expect((await patch(PRACTICE)).statusCode).toBe(400);
     expect((await submit(intruder, quiz.id, { type: 'practice' })).statusCode).toBe(400);
 
-    const edited = await ok<Exercise>(await patch({ type: 'quiz', level: 'advanced', data: { imageUrl: null } }));
-    expect(edited).toMatchObject({ level: 'advanced', data: { question: 'Qual?', imageUrl: null, correctIndex: 1 } });
+    const edited = await ok<Exercise>(await patch({ type: 'quiz', level: 'advanced', data: { code: null } }));
+    expect(edited).toMatchObject({ level: 'advanced', data: { question: 'Qual?', code: null, correctIndex: 1 } });
     const kept = await ok<Exercise>(await patch({ type: 'quiz', data: { question: 'Outra?' } }));
     expect(kept.level).toBe('advanced');
   });

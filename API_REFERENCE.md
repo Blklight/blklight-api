@@ -1438,7 +1438,7 @@ A tutorial document's exercises in the author's order (`position`). Each one has
 }
 ```
 
-**Note:** `expectedOutput` and `correctIndex` are returned only here and only to the author. The public document read never includes them, nor `solved`. TypeScript is transpiled via esbuild before execution.
+**Note:** `expectedOutput`, `correctIndex` and `explanations` are returned only here, to the author and, for an exercise they solved, to the reader. The public document read never includes them, nor `solved`. TypeScript is transpiled via esbuild before execution.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
@@ -1476,8 +1476,8 @@ New exercises go to the end. `level` is optional for every type (default `beginn
 | data.question | string | Yes | The question |
 | data.options | string[] | Yes | 2-6 answer choices |
 | data.correctIndex | number | Yes | Index of correct answer (0-based), within `options` |
+| data.explanations | string[] | Yes | Why each option is right or wrong, one per option, in the same order |
 | data.code | object \| null | No | `{ language: string \| null, text: string }`, shown with the question |
-| data.imageUrl | string \| null | No | http(s) image |
 
 **Request Body (practice exercise):**
 
@@ -1639,6 +1639,8 @@ Submit an answer to an exercise.
 
 **Request Body (practice):** `{ "type": "practice" }` marks it as done and always answers `isCorrect: true`.
 
+A quiz answer also returns `explanation`: why the chosen option is right or wrong. Other types leave it out.
+
 The answer's `type` must match the exercise's.
 
 **Example Request (code):**
@@ -1654,6 +1656,7 @@ The answer's `type` must match the exercise's.
 {
   "data": {
     "isCorrect": true,
+    "explanation": null,
     "attemptsCount": 3
   },
   "error": null,
@@ -1674,6 +1677,7 @@ The answer's `type` must match the exercise's.
 {
   "data": {
     "isCorrect": false,
+    "explanation": "React takes a lowercase name for an HTML tag.",
     "attemptsCount": 2
   },
   "error": null,

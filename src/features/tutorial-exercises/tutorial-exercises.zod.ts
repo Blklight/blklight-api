@@ -28,8 +28,9 @@ const quizExerciseDataSchema = z.object({
   question: z.string().min(1).max(TEXT_MAX),
   options: z.array(z.string().min(1).max(500)).min(2).max(6),
   correctIndex: z.number().int().min(0),
+  /** Why each option is right or wrong, in the order of `options`. */
+  explanations: z.array(z.string().min(1).max(1000)).min(2).max(6),
   code: codeSnippetSchema,
-  imageUrl: imageUrlSchema,
 });
 
 const practiceExerciseDataSchema = z.object({
@@ -50,10 +51,15 @@ export const createExerciseSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('quiz'),
     level,
-    data: quizExerciseDataSchema.refine((quiz) => quiz.correctIndex < quiz.options.length, {
-      message: 'The right answer must be one of the options',
-      path: ['correctIndex'],
-    }),
+    data: quizExerciseDataSchema
+      .refine((quiz) => quiz.correctIndex < quiz.options.length, {
+        message: 'The right answer must be one of the options',
+        path: ['correctIndex'],
+      })
+      .refine((quiz) => quiz.explanations.length === quiz.options.length, {
+        message: 'Every option needs its explanation',
+        path: ['explanations'],
+      }),
   }),
   z.object({
     type: z.literal('practice'),

@@ -243,6 +243,7 @@ export default async function tutorialExerciseRoutes(app: FastifyInstance) {
               properties: {
                 isCorrect: { type: 'boolean' },
                 attemptsCount: { type: 'number' },
+                explanation: { type: ['string', 'null'] },
               },
             },
             error: { type: 'null' },

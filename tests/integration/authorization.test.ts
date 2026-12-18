@@ -185,7 +185,7 @@ describe('style templates and books', () => {
 describe('tutorial exercises', () => {
   it("does not let another user manage or read the exercises of a draft", async () => {
     const doc = await createDocument(owner, 'tutorial');
-    const quiz = { type: 'quiz', data: { question: 'q?', options: ['a', 'b'], correctIndex: 1 } };
+    const quiz = { type: 'quiz', data: { question: 'q?', options: ['a', 'b'], correctIndex: 1, explanations: ['x', 'y'] } };
     const exercise = await createdWithId(await api(owner, 'POST', `/api/v1/documents/${doc.id}/exercises`, quiz));
 
     expectDenied(await api(intruder, 'POST', `/api/v1/documents/${doc.id}/exercises`, quiz));
