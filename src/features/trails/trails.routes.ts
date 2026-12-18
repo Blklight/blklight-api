@@ -25,6 +25,7 @@ import {
   publishTrail,
   removeItem,
   reorderItems,
+  unpublishTrail,
   updateItem,
   updateSection,
   updateTrail,
@@ -123,6 +124,10 @@ export default async function trailRoutes(app: FastifyInstance) {
       reply.send({ data: await publishTrail(await author(request), request.params.id), error: null, message: 'Trail published' });
     });
 
+    signedIn.patch('/:id/unpublish', { config: write, schema: { summary: "Take a trail back to draft (readers' progress stays)", tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply) => {
+      reply.send({ data: await unpublishTrail(await author(request), request.params.id), error: null, message: 'Trail unpublished' });
+    });
+
     signedIn.delete('/:id', { config: write, schema: { summary: 'Delete a trail', tags, params: idParams, response: { 200: envelope } } }, async (request: P<{ id: string }>, reply) => {
       await deleteTrail(await author(request), request.params.id);
       reply.send({ data: null, error: null, message: 'Trail deleted' });
@@ -133,7 +138,7 @@ export default async function trailRoutes(app: FastifyInstance) {
       reply.send({ data: null, error: null, message: 'Progress saved' });
     });
 
-    signedIn.post('/:id/items', { config: write, schema: { summary: 'Add a published document', tags, params: idParams, body: toJsonSchema(addItemSchema), response: { 201: envelope } } }, async (request: P<{ id: string }>, reply) => {
+    signedIn.post('/:id/items', { config: write, schema: { summary: 'Add one of my documents, published or draft', tags, params: idParams, body: toJsonSchema(addItemSchema), response: { 201: envelope } } }, async (request: P<{ id: string }>, reply) => {
       const item = await addItem(await author(request), request.params.id, addItemSchema.parse(request.body));
       reply.code(201).send({ data: item, error: null, message: 'Item added' });
     });
@@ -143,7 +148,7 @@ export default async function trailRoutes(app: FastifyInstance) {
       reply.send({ data: null, error: null, message: 'Items reordered' });
     });
 
-    signedIn.patch('/:id/items/:itemId', { config: write, schema: { summary: "Update an item's tab, place or intro", tags, params: params('id', 'itemId'), body: toJsonSchema(updateItemSchema), response: { 200: envelope } } }, async (request: P<{ id: string; itemId: string }>, reply) => {
+    signedIn.patch('/:id/items/:itemId', { config: write, schema: { summary: "Update an item's tab, place, intro or sticker", tags, params: params('id', 'itemId'), body: toJsonSchema(updateItemSchema), response: { 200: envelope } } }, async (request: P<{ id: string; itemId: string }>, reply) => {
       const item = await updateItem(await author(request), request.params.id, request.params.itemId, updateItemSchema.parse(request.body));
       reply.send({ data: item, error: null, message: 'Item updated' });
     });

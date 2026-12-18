@@ -52,6 +52,8 @@ export const trailItems = pgTable('trail_items', {
   position: integer('position').notNull(),
   /** The trail's own note about the document. */
   introText: text('intro_text'),
+  /** The author's sticker on the sheet; see `trailStampSchema`. */
+  stamp: text('stamp'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({

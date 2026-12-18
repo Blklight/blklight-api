@@ -322,6 +322,7 @@ export default async function documentRoutes(app: FastifyInstance) {
             limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
             offset: { type: 'integer', minimum: 0, default: 0 },
             excludeType: { type: 'string', maxLength: 32, description: 'Leave this document type out (e.g. contract, listed in its own panel)' },
+            q: { type: 'string', maxLength: 100, description: 'Search in the title' },
           },
         },
         response: {
@@ -338,9 +339,9 @@ export default async function documentRoutes(app: FastifyInstance) {
           },
         },
       },
-    }, async (request: FastifyRequest<{ Querystring: { limit?: number; offset?: number; excludeType?: string } }>, reply: FastifyReply) => {
+    }, async (request: FastifyRequest<{ Querystring: { limit?: number; offset?: number; excludeType?: string; q?: string } }>, reply: FastifyReply) => {
       const { userId } = request.user;
-      const { limit = 20, offset = 0, excludeType } = request.query;
+      const { limit = 20, offset = 0, excludeType, q } = request.query;
 
       const profileResult = await db
         .select()
@@ -357,7 +358,7 @@ export default async function documentRoutes(app: FastifyInstance) {
       }
 
       const authorId = profileResult[0]!.id;
-      const documents = await getMyDocuments(authorId, limit, offset, excludeType);
+      const documents = await getMyDocuments(authorId, limit, offset, excludeType, q);
 
       reply.send({
         data: documents,

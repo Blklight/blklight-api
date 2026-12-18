@@ -1,10 +1,10 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { profiles } from '../profiles/profiles.schema';
 import { users } from '../auth/auth.schema';
 import { categories } from '../categories/categories.schema';
-import { documents, documentTypes } from '../documents/documents.schema';
+import { documents, documentTypes, NOTEBOOK_PAGE_TYPE } from '../documents/documents.schema';
 import { canViewAuthor } from '../documents/documents.read.service';
 import { signDocument } from '../signatures/signatures.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
@@ -61,8 +61,11 @@ export interface TrailFull {
     position: number;
     sectionId: string | null;
     introText: string | null;
+    stamp: string | null;
     document: {
       id: string;
+      /** Only on the author's own trail: readers get published documents alone. */
+      status?: string;
       title: string;
       abstract: string | null;
       slug: string;
@@ -243,8 +246,13 @@ export async function updateTrail(authorId: string, id: string, data: UpdateTrai
 export async function publishTrail(authorId: string, id: string): Promise<Trail> {
   const trail = await ownTrail(authorId, id);
   if (trail.status === 'published') throw new ValidationError('Trail is already published');
-  const [item] = await db.select({ id: trailItems.id }).from(trailItems).where(eq(trailItems.trailId, id)).limit(1);
-  if (!item) throw new ValidationError('At least one document is required to publish');
+  const [item] = await db
+    .select({ id: trailItems.id })
+    .from(trailItems)
+    .innerJoin(documents, eq(trailItems.documentId, documents.id))
+    .where(and(eq(trailItems.trailId, id), eq(documents.status, 'published'), isNull(documents.deletedAt)))
+    .limit(1);
+  if (!item) throw new ValidationError('At least one published document is required to publish');
   const [cat] = await db.select().from(trailCategories).where(eq(trailCategories.trailId, id)).limit(1);
   if (!cat) throw new ValidationError('A category is required to publish a trail');
 
@@ -268,6 +276,18 @@ export async function publishTrail(authorId: string, id: string): Promise<Trail>
     .where(eq(trails.id, id))
     .returning();
   return published!;
+}
+
+/** Back to draft: off the shelf and the public address. Readers' progress and notes stay. */
+export async function unpublishTrail(authorId: string, id: string): Promise<Trail> {
+  const trail = await ownTrail(authorId, id);
+  if (trail.status !== 'published') throw new ValidationError('Trail is not published');
+  const [draft] = await db
+    .update(trails)
+    .set({ status: 'draft', updatedAt: new Date() })
+    .where(eq(trails.id, id))
+    .returning();
+  return draft!;
 }
 
 export async function deleteTrail(authorId: string, id: string): Promise<void> {
@@ -390,9 +410,9 @@ export function getPublicTrail(username: string, slug: string, profileId?: strin
   );
 }
 
-/** The author's own trail, draft or published (editor). */
+/** The author's own trail, draft or published, with its documents still to be published (editor). */
 export function getOwnTrail(authorId: string, id: string): Promise<TrailFull> {
-  return loadTrail(and(eq(trails.id, id), eq(trails.authorId, authorId)), authorId);
+  return loadTrail(and(eq(trails.id, id), eq(trails.authorId, authorId)), authorId, true);
 }
 
 const asAuthorship = (value: unknown): Authorship | null => {
@@ -401,7 +421,11 @@ const asAuthorship = (value: unknown): Authorship | null => {
   return rest;
 };
 
-async function loadTrail(match: ReturnType<typeof and>, profileId?: string): Promise<TrailFull> {
+async function loadTrail(
+  match: ReturnType<typeof and>,
+  profileId?: string,
+  includeUnpublished = false
+): Promise<TrailFull> {
   const [trail] = await db
     .select({
       trail: trails,
@@ -433,12 +457,13 @@ async function loadTrail(match: ReturnType<typeof and>, profileId?: string): Pro
     .where(eq(trailSections.trailId, id))
     .orderBy(asc(trailSections.position), asc(trailSections.createdAt));
 
-  // A document unpublished or deleted after it joined the trail drops out of it.
+  // A deleted document drops out of the trail; an unpublished one shows only to the author.
   const rows = await db
     .select({
       item: trailItems,
       document: {
         id: documents.id,
+        status: documents.status,
         title: documents.title,
         abstract: documents.abstract,
         slug: documents.slug,
@@ -455,7 +480,13 @@ async function loadTrail(match: ReturnType<typeof and>, profileId?: string): Pro
     .innerJoin(documents, eq(trailItems.documentId, documents.id))
     .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
     .innerJoin(profiles, eq(documents.authorId, profiles.id))
-    .where(and(eq(trailItems.trailId, id), eq(documents.status, 'published'), isNull(documents.deletedAt)))
+    .where(
+      and(
+        eq(trailItems.trailId, id),
+        includeUnpublished ? undefined : eq(documents.status, 'published'),
+        isNull(documents.deletedAt)
+      )
+    )
     .orderBy(asc(trailItems.position));
 
   const read = new Map<string, { isRead: boolean; readAt: Date | null }>();
@@ -492,8 +523,10 @@ async function loadTrail(match: ReturnType<typeof and>, profileId?: string): Pro
       position: r.item.position,
       sectionId: r.item.sectionId,
       introText: r.item.introText,
+      stamp: r.item.stamp,
       document: {
         id: r.document.id,
+        ...(includeUnpublished && { status: r.document.status }),
         title: r.document.title,
         abstract: r.document.abstract,
         slug: r.document.slug,
@@ -531,15 +564,26 @@ export async function markRead(profileId: string, trailId: string, itemId: strin
 
 /* Items */
 
-/** Adds one of the author's published documents; draft and published trails alike. */
+/**
+ * Adds one of the author's documents; draft and published trails alike. A draft
+ * reaches readers once it is published, so types that never are stay out.
+ */
 export async function addItem(authorId: string, trailId: string, data: AddItemInput): Promise<TrailItem> {
   await ownTrail(authorId, trailId);
   const [doc] = await db
     .select({ id: documents.id })
     .from(documents)
-    .where(and(eq(documents.id, data.documentId), eq(documents.authorId, authorId), eq(documents.status, 'published'), isNull(documents.deletedAt)))
+    .innerJoin(documentTypes, eq(documents.typeId, documentTypes.id))
+    .where(
+      and(
+        eq(documents.id, data.documentId),
+        eq(documents.authorId, authorId),
+        isNull(documents.deletedAt),
+        notInArray(documentTypes.name, ['contract', NOTEBOOK_PAGE_TYPE])
+      )
+    )
     .limit(1);
-  if (!doc) throw new ValidationError('Document not found, not published, or not yours');
+  if (!doc) throw new ValidationError('Document not found, not publishable, or not yours');
   const [dupe] = await db
     .select({ id: trailItems.id })
     .from(trailItems)
@@ -559,6 +603,7 @@ export async function addItem(authorId: string, trailId: string, data: AddItemIn
       documentId: data.documentId,
       sectionId: data.sectionId ?? null,
       introText: data.introText ?? null,
+      stamp: data.stamp ?? null,
       position: order.length + 1,
       createdAt: now,
       updatedAt: now,
@@ -576,6 +621,7 @@ export async function updateItem(authorId: string, trailId: string, itemId: stri
   const updates: Partial<TrailItem> = { updatedAt: new Date() };
   if (data.sectionId !== undefined) updates.sectionId = data.sectionId;
   if (data.introText !== undefined) updates.introText = data.introText;
+  if (data.stamp !== undefined) updates.stamp = data.stamp;
   await db.transaction(async (tx) => {
     await tx.update(trailItems).set(updates).where(eq(trailItems.id, itemId));
     if (data.position !== undefined && data.position !== item.position) {
@@ -597,14 +643,21 @@ export async function removeItem(authorId: string, trailId: string, itemId: stri
   await touch(trailId);
 }
 
+/** `order` lists every item the author sees; those of deleted documents go last. */
 export async function reorderItems(authorId: string, trailId: string, order: string[]): Promise<void> {
   await ownTrail(authorId, trailId);
-  const existing = await db.select({ id: trailItems.id }).from(trailItems).where(eq(trailItems.trailId, trailId));
-  const ids = new Set(existing.map((r) => r.id));
+  const existing = await db
+    .select({ id: trailItems.id, deletedAt: documents.deletedAt })
+    .from(trailItems)
+    .innerJoin(documents, eq(trailItems.documentId, documents.id))
+    .where(eq(trailItems.trailId, trailId))
+    .orderBy(asc(trailItems.position));
+  const ids = new Set(existing.filter((r) => !r.deletedAt).map((r) => r.id));
+  const gone = existing.filter((r) => r.deletedAt).map((r) => r.id);
   if (order.length !== ids.size || new Set(order).size !== order.length || order.some((id) => !ids.has(id))) {
     throw new ValidationError('The order must list every item of the trail once');
   }
-  await db.transaction((tx) => renumber(tx, trailId, order));
+  await db.transaction((tx) => renumber(tx, trailId, [...order, ...gone]));
   await touch(trailId);
 }
 
