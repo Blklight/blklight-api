@@ -1,0 +1,1 @@
+ALTER TABLE "trail_items" ADD COLUMN "stamp" text;

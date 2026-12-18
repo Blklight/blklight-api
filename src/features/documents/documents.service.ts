@@ -1,4 +1,4 @@
-import { eq, and, isNull, desc, ne, sql } from 'drizzle-orm';
+import { eq, and, ilike, isNull, desc, ne, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { documents, documentTypes, documentStyles, NewDocument, NewDocumentStyle, NOTEBOOK_PAGE_TYPE } from './documents.schema';
@@ -530,7 +530,8 @@ export async function getMyDocuments(
   authorId: string,
   limit: number = 20,
   offset: number = 0,
-  excludeType?: string
+  excludeType?: string,
+  q?: string
 ): Promise<DocumentSummary[]> {
   const results = await db
     .select({
@@ -558,6 +559,7 @@ export async function getMyDocuments(
       isNull(documents.deletedAt),
       ne(documentTypes.name, NOTEBOOK_PAGE_TYPE),
       excludeType ? ne(documentTypes.name, excludeType) : undefined,
+      q ? ilike(documents.title, `%${q}%`) : undefined,
     ))
     .orderBy(desc(documents.updatedAt))
     .limit(limit)

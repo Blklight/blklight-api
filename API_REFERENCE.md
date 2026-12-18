@@ -2113,6 +2113,7 @@ Study trails (the dossier): the author's published documents filed under tabs (s
       "position": 1,
       "sectionId": "sec1...",
       "introText": "Comece aqui",
+      "stamp": "required",
       "document": {
         "id": "doc1...", "title": "...", "abstract": "...", "slug": "...", "typeName": "tutorial",
         "publishedAt": "...", "author": { "username": "ana", "displayName": "Ana", "avatarUrl": null },
@@ -2126,22 +2127,23 @@ Study trails (the dossier): the author's published documents filed under tabs (s
 }
 ```
 
-Headings come from each document's content on read. Items whose document was unpublished or deleted are left out. `progress` only with a session.
+Headings come from each document's content on read. Items whose document was deleted are left out, and so are unpublished ones, except in the author's `GET /api/v1/trails/:id`, where each document also carries `status`. `stamp` is the author's sticker (`required`, `deliver`, `reviewed`, `optional`) or `null`. `progress` only with a session.
 
 | Method | Endpoint | Auth | Notes |
 |---|---|---|---|
 | GET | /api/v1/trails?author=:username | Optional | The author's published trails for their shelf: `{ author, trails: [{ id, title, description, slug, code, itemCount, colors, sections: [{ title, color }], progress?, updatedAt }] }`. `colors` are the tab colors in order; `progress` (`{ read, lastSlug }`) only for a signed-in reader who has started the trail. A private author's shelf is a `404` for anyone but them and accepted followers |
 | GET | /api/v1/trails/:username/:slug | Optional | Published trail. A private author's trail is a `404` for anyone but the author and accepted followers |
 | GET | /api/v1/trails/me | Yes | The author's trails (`id, title, slug, status, code, itemCount, updatedAt`) |
-| POST | /api/v1/trails | Yes | `{ title, description?, code?, categoryId? }`. Draft. `code`: letters, digits, hyphens, max 20 |
-| GET | /api/v1/trails/:id | Owner | Draft or published |
+| POST | /api/v1/trails | Yes | `{ title, description?, categoryId? }`. Draft. `code` is assigned (`TRL-001`, `TRL-002`, … per author, never reused) and cannot be sent |
+| GET | /api/v1/trails/:id | Owner | Draft or published. Also lists documents not published yet, each with `document.status` |
 | PATCH | /api/v1/trails/:id | Owner | Same fields, all optional. The slug follows the title only while draft |
-| PATCH | /api/v1/trails/:id/publish | Owner | Needs a category and at least one item; signs the trail |
+| PATCH | /api/v1/trails/:id/publish | Owner | Needs a category and at least one published document; signs the trail |
+| PATCH | /api/v1/trails/:id/unpublish | Owner | Back to draft: off the shelf and the public address. Readers' progress and notes stay |
 | DELETE | /api/v1/trails/:id | Owner | Soft delete |
 | PATCH | /api/v1/trails/:id/progress/:itemId | Yes | Reader marks an item read (published trails) |
-| POST | /api/v1/trails/:id/items | Owner | `{ documentId, sectionId?, position?, introText? }`: one of the author's published documents. Draft or published trails |
-| PATCH | /api/v1/trails/:id/items/reorder | Owner | `{ items: [id, ...] }`: every item once, in reading order |
-| PATCH | /api/v1/trails/:id/items/:itemId | Owner | `{ sectionId?, position?, introText? }` |
+| POST | /api/v1/trails/:id/items | Owner | `{ documentId, sectionId?, position?, introText?, stamp? }`: one of the author's documents, published or draft (contracts and notebook pages excluded). A draft reaches readers once published |
+| PATCH | /api/v1/trails/:id/items/reorder | Owner | `{ items: [id, ...] }`: every item of `GET /trails/:id` once, in reading order |
+| PATCH | /api/v1/trails/:id/items/:itemId | Owner | `{ sectionId?, position?, introText?, stamp? }`. `stamp`: `required`, `deliver`, `reviewed`, `optional` or `null` |
 | DELETE | /api/v1/trails/:id/items/:itemId | Owner | Readers' progress on it goes with it |
 | POST | /api/v1/trails/:id/sections | Owner | `{ title, color?, position? }`. `color`: `#rrggbb` or `oklch(L C H)` only (rendered as CSS) |
 | PATCH | /api/v1/trails/:id/sections/:sectionId | Owner | Same fields, optional |

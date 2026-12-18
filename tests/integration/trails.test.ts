@@ -38,6 +38,7 @@ import { env } from '../../src/config/env';
 import { buildApp } from '../../src/app';
 import { createUser } from '../../src/features/auth/auth.service';
 import { profiles } from '../../src/features/profiles/profiles.schema';
+import { documents, documentTypes } from '../../src/features/documents/documents.schema';
 import { categories } from '../../src/features/categories/categories.schema';
 import { purgeRows } from './helpers/purge';
 
@@ -118,7 +119,7 @@ afterAll(async () => {
 describe('trails', () => {
   it('files chapters under sections and returns them in the public trail', async () => {
     const trail = await ok<{ id: string; slug: string; code: string | null }>(
-      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trilha`, categoryId, code: 'TRL-001' })
+      await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}trilha`, categoryId })
     );
     expect(trail.code).toBe('TRL-001');
 
@@ -287,7 +288,7 @@ describe('trails', () => {
       })
     );
     await ok(await api(owner, 'PATCH', `/api/v1/documents/${doc.id}/publish`));
-    const published = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}shelf`, categoryId, code: 'TRL-009' }));
+    const published = await ok<{ id: string }>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}shelf`, categoryId }));
     await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/sections`, { title: 'A', color: '#112233' }));
     await ok(await api(owner, 'POST', `/api/v1/trails/${published.id}/items`, { documentId: doc.id }));
     await ok(await api(owner, 'PATCH', `/api/v1/trails/${published.id}/publish`));
@@ -297,7 +298,7 @@ describe('trails', () => {
       await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)
     );
     expect(shelf.author.username).toBe(owner.username);
-    expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-009', itemCount: 1, colors: ['#112233'] })]);
+    expect(shelf.trails).toEqual([expect.objectContaining({ id: published.id, code: 'TRL-001', itemCount: 1, colors: ['#112233'] })]);
     expect(shelf.trails[0]).toMatchObject({ sections: [{ title: 'A', color: '#112233' }] });
     expect(shelf.trails[0]).not.toHaveProperty('progress');
 
@@ -312,5 +313,125 @@ describe('trails', () => {
     await ok(await api(owner, 'PATCH', '/api/v1/profiles/me', { isPrivate: true }));
     expect((await api(null, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(404);
     expect((await api(owner, 'GET', `/api/v1/trails?author=${owner.username}`)).statusCode).toBe(200);
+  });
+
+  it('numbers the trails per author, never repeats a number, and ignores a code sent by the client', async () => {
+    const owner = await createAccount(`code${Math.random().toString(36).slice(2, 6)}`);
+    type Created = { id: string; code: string };
+    const create = async (extra = {}) =>
+      ok<Created>(await api(owner, 'POST', '/api/v1/trails', { title: `${PREFIX}code`, ...extra }));
+    const first = await create({ code: 'TRL-900' });
+    expect(first.code).toBe('TRL-001');
+    const last = await create();
+    await ok(await api(owner, 'DELETE', `/api/v1/trails/${last.id}`));
+    expect((await create()).code).toBe('TRL-003');
+
+    const edited = await ok<Created>(await api(owner, 'PATCH', `/api/v1/trails/${first.id}`, { title: 'x', code: 'TRL-003' }));
+    expect(edited.code).toBe('TRL-001');
+
+    const together = await Promise.all([1, 2, 3].map((n) => create({ title: `${PREFIX}code-${n}` })));
+    expect(together.map((t) => t.code).sort()).toEqual(['TRL-004', 'TRL-005', 'TRL-006']);
+  });
+
+  describe('planning with drafts', () => {
+    type Own = { status: string; items: { id: string; stamp: string | null; document: { id: string; status?: string; title: string } }[] };
+    const own = async (id: string) => ok<Own>(await api(author, 'GET', `/api/v1/trails/${id}`));
+    const add = async (id: string, documentId: string, extra = {}) =>
+      ok<{ id: string }>(await api(author, 'POST', `/api/v1/trails/${id}/items`, { documentId, ...extra }));
+    const draftDoc = async (account: Account, title: string) =>
+      (await ok<{ id: string }>(
+        await api(account, 'POST', '/api/v1/documents', {
+          title: `${PREFIX}${title}`,
+          type: 'article',
+          categoryId,
+          content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+        })
+      )).id;
+    const newTrail = async (title: string) =>
+      ok<{ id: string; slug: string }>(await api(author, 'POST', '/api/v1/trails', { title: `${PREFIX}${title}`, categoryId }));
+
+    it('shows a draft to the author only, until it is published', async () => {
+      const trail = await newTrail('plan');
+      const draft = await draftDoc(author, 'segredo');
+      await add(trail.id, draft, { stamp: 'required' });
+
+      const early = await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`);
+      expect(early.statusCode).toBe(400);
+
+      await add(trail.id, await publishedDoc('pronto'));
+      await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
+      expect((await own(trail.id)).items.map((i) => i.document.status)).toEqual(['draft', 'published']);
+
+      const url = `/api/v1/trails/${author.username}/${trail.slug}`;
+      for (const viewer of [author, intruder, null]) {
+        const response = await api(viewer, 'GET', url);
+        expect(response.body).not.toContain('segredo');
+        expect((await ok<Own>(response)).items).toHaveLength(1);
+      }
+
+      await ok(await api(author, 'PATCH', `/api/v1/documents/${draft}/publish`));
+      const open = await ok<Own>(await api(null, 'GET', url));
+      expect(open.items.map((i) => i.stamp)).toEqual(['required', null]);
+      expect(open.items[0]!.document).not.toHaveProperty('status');
+    });
+
+    it("refuses someone else's draft, and types that are never published", async () => {
+      const trail = await newTrail('alheio');
+      const contract = await draftDoc(author, 'contrato');
+      const [type] = await db.select({ id: documentTypes.id }).from(documentTypes).where(eq(documentTypes.name, 'contract')).limit(1);
+      await db.update(documents).set({ typeId: type!.id }).where(eq(documents.id, contract));
+      for (const documentId of [await draftDoc(intruder, 'alheio'), contract]) {
+        const response = await api(author, 'POST', `/api/v1/trails/${trail.id}/items`, { documentId });
+        expect(response.statusCode).toBe(400);
+      }
+    });
+
+    it('reorders with an unpublished and a deleted document in the trail', async () => {
+      const trail = await newTrail('ordem');
+      const docs = [await publishedDoc('o1'), await publishedDoc('o2'), await publishedDoc('o3')];
+      const [a, b, c] = [await add(trail.id, docs[0]!), await add(trail.id, docs[1]!), await add(trail.id, docs[2]!)];
+      await db.update(documents).set({ status: 'draft' }).where(eq(documents.id, docs[1]!));
+      await ok(await api(author, 'DELETE', `/api/v1/documents/${docs[0]}`));
+      expect((await own(trail.id)).items.map((i) => i.id)).toEqual([b!.id, c!.id]);
+
+      const order = (items: string[]) => api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/reorder`, { items });
+      await ok(await order([c!.id, b!.id]));
+      expect((await own(trail.id)).items.map((i) => i.id)).toEqual([c!.id, b!.id]);
+      expect((await order([c!.id, b!.id, a!.id])).statusCode).toBe(400);
+    });
+
+    it('unpublishes, keeps the reader\'s progress, and publishes again', async () => {
+      const trail = await newTrail('volta');
+      const item = await add(trail.id, await publishedDoc('v1'));
+      const unpublish = (account: Account) => api(account, 'PATCH', `/api/v1/trails/${trail.id}/unpublish`);
+      expect((await unpublish(author)).statusCode).toBe(400);
+      await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
+      await ok(await api(intruder, 'PATCH', `/api/v1/trails/${trail.id}/progress/${item.id}`));
+      expect((await unpublish(intruder)).statusCode).toBe(404);
+
+      await ok(await unpublish(author));
+      const url = `/api/v1/trails/${author.username}/${trail.slug}`;
+      expect((await api(intruder, 'GET', url)).statusCode).toBe(404);
+      await ok(await api(author, 'PATCH', `/api/v1/trails/${trail.id}/publish`));
+      const read = await ok<{ items: { progress?: { isRead: boolean } }[] }>(await api(intruder, 'GET', url));
+      expect(read.items[0]!.progress?.isRead).toBe(true);
+    });
+
+    it('sets and clears a sticker from the list, and refuses any other', async () => {
+      const trail = await newTrail('selo');
+      const item = await add(trail.id, await publishedDoc('s1'));
+      const stamp = (value: unknown) => api(author, 'PATCH', `/api/v1/trails/${trail.id}/items/${item.id}`, { stamp: value });
+      await ok(await stamp('deliver'));
+      expect((await own(trail.id)).items[0]!.stamp).toBe('deliver');
+      expect((await stamp('Lido')).statusCode).toBe(400);
+      await ok(await stamp(null));
+      expect((await own(trail.id)).items[0]!.stamp).toBeNull();
+    });
+
+    it('finds my documents by title', async () => {
+      const id = await draftDoc(author, 'Agulha no palheiro');
+      const found = await ok<{ id: string }[]>(await api(author, 'GET', '/api/v1/documents/me?q=AGULHA'));
+      expect(found.map((d) => d.id)).toEqual([id]);
+    });
   });
 });

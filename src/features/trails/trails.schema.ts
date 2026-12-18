@@ -14,7 +14,7 @@ export const trails = pgTable('trails', {
   status: text('status').default('draft').notNull(),
   title: text('title').notNull(),
   description: text('description'),
-  /** Printed on the dossier cover (e.g. TRL-004). */
+  /** Printed on the dossier cover (e.g. TRL-004): numbered per author by the service, never typed. */
   code: text('code'),
   slug: text('slug').notNull(),
   authorship: jsonb('authorship'),
@@ -52,6 +52,8 @@ export const trailItems = pgTable('trail_items', {
   position: integer('position').notNull(),
   /** The trail's own note about the document. */
   introText: text('intro_text'),
+  /** The author's sticker on the sheet; see `trailStampSchema`. */
+  stamp: text('stamp'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({

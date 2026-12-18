@@ -344,6 +344,13 @@
       "when": 1797431489021,
       "tag": "0052_notebook_app",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797602116262,
+      "tag": "0053_friendly_stryfe",
+      "breakpoints": true
     }
   ]
 }
