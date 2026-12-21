@@ -1,15 +1,21 @@
-import { eq, and, isNull, asc } from 'drizzle-orm';
+import { eq, and, isNull, asc, inArray, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { tutorialExercises, exerciseSubmissions, TutorialExercise } from './tutorial-exercises.schema';
 import { documents, documentTypes } from '../documents/documents.schema';
+import { profiles } from '../profiles/profiles.schema';
+import { canViewAuthor } from '../documents/documents.read.service';
+import { requireFeature } from '../../config/features';
 import { executeCode, type SupportedLanguage } from '../../utils/sandbox';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
+import { createExerciseSchema } from './tutorial-exercises.zod';
 import type { CreateExerciseInput, UpdateExerciseInput, SubmitAnswerInput } from './tutorial-exercises.zod';
 
 export interface SubmissionResult {
   isCorrect: boolean;
   attemptsCount: number;
+  /** Quizzes: why the chosen option is right or wrong; null on quizzes from before explanations. */
+  explanation?: string | null;
 }
 
 async function getDocumentAuthorId(documentId: string): Promise<string | null> {
@@ -76,6 +82,8 @@ export async function createExercise(
     documentId,
     type: data.type,
     data: data.data as unknown as Record<string, unknown>,
+    level: data.level,
+    position: sql<number>`(select coalesce(max(${tutorialExercises.position}), 0) + 1 from ${tutorialExercises} where ${tutorialExercises.documentId} = ${documentId})`,
     createdAt: now,
     updatedAt: now,
   };
@@ -99,6 +107,8 @@ export async function createExercise(
  * @returns The updated exercise
  * @throws NotFoundError if exercise not found
  * @throws ForbiddenError if author does not own the document
+ * @throws ValidationError if the type differs from the exercise's
+ * @throws ZodError if the merged exercise is not valid
  */
 export async function updateExercise(
   authorId: string,
@@ -121,13 +131,19 @@ export async function updateExercise(
     throw new ForbiddenError('You do not own this document');
   }
 
-  const existingData = exercise.data as Record<string, unknown>;
-  const newData = { ...existingData, ...data.data };
+  if (data.type !== exercise.type) {
+    throw new ValidationError("An exercise's type cannot change");
+  }
+
+  const { data: newData } = createExerciseSchema.parse({
+    type: exercise.type,
+    data: { ...(exercise.data as Record<string, unknown>), ...data.data },
+  });
 
   const now = new Date();
   await db
     .update(tutorialExercises)
-    .set({ data: newData, updatedAt: now })
+    .set({ data: newData, level: data.level, updatedAt: now })
     .where(eq(tutorialExercises.id, id));
 
   const updated = await db
@@ -167,42 +183,108 @@ export async function deleteExercise(authorId: string, id: string): Promise<void
 }
 
 /**
- * Get all exercises for a document. Correct answers are stripped from the response.
+ * Put a document's exercises in a new order.
+ * @param authorId - The author's profile ID
  * @param documentId - The document ID
- * @param viewerProfileId - Profile reading the exercises; only the author can read a draft's
- * @returns Array of exercises with answers hidden
+ * @param ids - Every exercise of the document, once, in the new order
  * @throws NotFoundError if document not found
+ * @throws ForbiddenError if author does not own the document
+ * @throws ValidationError if the ids are not exactly the document's exercises
  */
-export async function getExercises(documentId: string, viewerProfileId?: string): Promise<unknown[]> {
-  const [doc] = await db
-    .select({ id: documents.id, status: documents.status, authorId: documents.authorId })
-    .from(documents)
-    .where(and(eq(documents.id, documentId), isNull(documents.deletedAt)))
-    .limit(1);
+export async function reorderExercises(authorId: string, documentId: string, ids: string[]): Promise<void> {
+  const docAuthorId = await getDocumentAuthorId(documentId);
+  if (!docAuthorId) throw new NotFoundError('Document not found');
+  if (docAuthorId !== authorId) throw new ForbiddenError('You do not own this document');
 
-  // Drafts are visible to their author only; 404 keeps them unlisted.
-  if (!doc || (doc.status !== 'published' && doc.authorId !== viewerProfileId)) {
-    throw new NotFoundError('Document not found');
+  const existing = await db
+    .select({ id: tutorialExercises.id })
+    .from(tutorialExercises)
+    .where(eq(tutorialExercises.documentId, documentId));
+  const known = new Set(existing.map((row) => row.id));
+  if (ids.length !== known.size || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) {
+    throw new ValidationError('The order must list every exercise of the document once');
   }
 
-  const exercises = await db
+  await db.transaction(async (tx) => {
+    for (const [index, id] of ids.entries()) {
+      await tx.update(tutorialExercises).set({ position: index + 1 }).where(eq(tutorialExercises.id, id));
+    }
+  });
+}
+
+/** The document's author when the profile may read it; drafts and private authors stay hidden. */
+async function readableBy(documentId: string, profileId: string): Promise<string | null> {
+  const [doc] = await db
+    .select({ status: documents.status, authorId: documents.authorId, authorIsPrivate: profiles.isPrivate })
+    .from(documents)
+    .innerJoin(profiles, eq(documents.authorId, profiles.id))
+    .where(and(eq(documents.id, documentId), isNull(documents.deletedAt)))
+    .limit(1);
+  if (!doc) return null;
+  if (doc.authorId === profileId) return doc.authorId;
+  if (doc.status !== 'published') return null;
+  return (await canViewAuthor(doc.authorId, doc.authorIsPrivate, profileId)) ? doc.authorId : null;
+}
+
+async function orderedExercises(documentId: string): Promise<TutorialExercise[]> {
+  return db
     .select()
     .from(tutorialExercises)
     .where(eq(tutorialExercises.documentId, documentId))
-    .orderBy(asc(tutorialExercises.createdAt));
+    .orderBy(asc(tutorialExercises.position), asc(tutorialExercises.createdAt));
+}
 
-  return exercises.map((ex) => {
-    const data = ex.data as Record<string, unknown>;
-    if (ex.type === 'code') {
-      const { expectedOutput, ...safeData } = data;
-      return { ...ex, data: safeData };
-    }
-    if (ex.type === 'quiz') {
-      const { correctIndex, ...safeData } = data;
-      return { ...ex, data: safeData };
-    }
-    return ex;
-  });
+function withoutAnswer(exercise: TutorialExercise): TutorialExercise {
+  const { expectedOutput, correctIndex, explanations, ...data } = exercise.data as Record<string, unknown>;
+  return { ...exercise, data };
+}
+
+/**
+ * A document's exercises as any reader gets them, answers stripped. The caller has already decided that the
+ * document can be read.
+ * @param documentId - The document ID
+ * @returns Exercises in the author's order
+ */
+export async function getPublicExercises(documentId: string): Promise<TutorialExercise[]> {
+  return (await orderedExercises(documentId)).map(withoutAnswer);
+}
+
+/**
+ * A document's exercises for a signed-in profile, each with whether that profile solved it. The author gets every
+ * answer, and a reader those of what they solved.
+ * @param documentId - The document ID
+ * @param viewerProfileId - Profile reading the exercises; only the author can read a draft's
+ * @returns Exercises in the author's order
+ * @throws NotFoundError if document not found or hidden from the viewer
+ */
+export async function getExercises(
+  documentId: string,
+  viewerProfileId: string
+): Promise<(TutorialExercise & { solved: boolean })[]> {
+  const authorId = await readableBy(documentId, viewerProfileId);
+  if (!authorId) throw new NotFoundError('Document not found');
+
+  const exercises = await orderedExercises(documentId);
+  if (exercises.length === 0) return [];
+  const submissions = await db
+    .select({ exerciseId: exerciseSubmissions.exerciseId, attempts: exerciseSubmissions.attempts })
+    .from(exerciseSubmissions)
+    .where(
+      and(
+        eq(exerciseSubmissions.profileId, viewerProfileId),
+        inArray(exerciseSubmissions.exerciseId, exercises.map((ex) => ex.id))
+      )
+    );
+  const solved = new Set(
+    submissions
+      .filter((row) => (row.attempts as { isCorrect: boolean }[]).some((attempt) => attempt.isCorrect))
+      .map((row) => row.exerciseId)
+  );
+
+  return exercises.map((ex) => ({
+    ...(authorId === viewerProfileId || solved.has(ex.id) ? ex : withoutAnswer(ex)),
+    solved: solved.has(ex.id),
+  }));
 }
 
 /**
@@ -211,32 +293,44 @@ export async function getExercises(documentId: string, viewerProfileId?: string)
  * @param exerciseId - The exercise ID
  * @param submission - The answer submission
  * @returns Result indicating if the answer is correct and attempt count
- * @throws NotFoundError if exercise not found
+ * @throws NotFoundError if the exercise does not exist or its document is hidden from the profile
+ * @throws ValidationError if the answer is for another type of exercise
  */
 export async function submitAnswer(
   profileId: string,
   exerciseId: string,
   submission: SubmitAnswerInput
 ): Promise<SubmissionResult> {
-  const exerciseResult = await db
+  const [exercise] = await db
     .select()
     .from(tutorialExercises)
     .where(eq(tutorialExercises.id, exerciseId))
     .limit(1);
 
-  if (exerciseResult.length === 0) {
+  if (!exercise || !(await readableBy(exercise.documentId, profileId))) {
     throw new NotFoundError('Exercise not found');
   }
+  if (submission.type !== exercise.type) {
+    throw new ValidationError("The answer's type must match the exercise's");
+  }
 
-  const exercise = exerciseResult[0]!;
   const data = exercise.data as Record<string, unknown>;
 
   let isCorrect = false;
+  let feedback: Pick<SubmissionResult, 'explanation'> = {};
 
   if (submission.type === 'quiz') {
     const correctIndex = data.correctIndex as number;
+    if (submission.answerIndex >= (data.options as string[]).length) {
+      throw new ValidationError('The answer must be one of the options');
+    }
     isCorrect = submission.answerIndex === correctIndex;
+    feedback = { explanation: (data.explanations as string[] | undefined)?.[submission.answerIndex] ?? null };
+  } else if (submission.type === 'practice') {
+    // The reader compares with the expected result and says it is done.
+    isCorrect = true;
   } else {
+    requireFeature('codeSandbox');
     const expectedOutput = data.expectedOutput as string;
     const language = data.language as SupportedLanguage;
     const output = await executeCode(submission.code, language);
@@ -270,7 +364,7 @@ export async function submitAnswer(
       .set({ attempts: updatedAttempts as unknown, updatedAt: new Date() })
       .where(eq(exerciseSubmissions.id, current.id));
 
-    return { isCorrect, attemptsCount: updatedAttempts.length };
+    return { isCorrect, attemptsCount: updatedAttempts.length, ...feedback };
   }
 
   const newSubmission = {
@@ -284,5 +378,5 @@ export async function submitAnswer(
 
   await db.insert(exerciseSubmissions).values(newSubmission);
 
-  return { isCorrect, attemptsCount: 1 };
+  return { isCorrect, attemptsCount: 1, ...feedback };
 }

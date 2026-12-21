@@ -28,7 +28,7 @@ Affected routes per flag:
 
 - **FEATURE_EMAIL**: verify-email, resend-verification, forgot-password, reset-password
 - **FEATURE_OAUTH**: all /auth/github and /auth/google routes
-- **FEATURE_CODE_SANDBOX**: POST /exercises/:id/submit
+- **FEATURE_CODE_SANDBOX**: POST /exercises/:id/submit, for `code` answers only
 
 ---
 
@@ -1390,7 +1390,7 @@ Delete a style template.
 
 ### GET /api/v1/documents/:id/exercises
 
-Get all exercises for a tutorial document. Answers are stripped from the response.
+A tutorial document's exercises in the author's order (`position`). Each one has `level` (`beginner`, `intermediate`, `advanced`) and `solved`: whether the signed-in profile already got it right. The document's author also gets the answers; everyone else gets them stripped. Drafts and documents of private authors answer 404 to whoever cannot read them.
 
 **Auth Required:** Yes
 
@@ -1438,7 +1438,7 @@ Get all exercises for a tutorial document. Answers are stripped from the respons
 }
 ```
 
-**Note:** `expectedOutput` and `correctIndex` are never returned to readers. TypeScript is transpiled via esbuild before execution.
+**Note:** `expectedOutput`, `correctIndex` and `explanations` are returned only here, to the author and, for an exercise they solved, to the reader. The public document read never includes them, nor `solved`. TypeScript is transpiled via esbuild before execution.
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
@@ -1455,6 +1455,8 @@ Create a new exercise for a tutorial document.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | id | string | Document ID |
+
+New exercises go to the end. `level` is optional for every type (default `beginner`).
 
 **Request Body (code exercise):**
 
@@ -1473,7 +1475,19 @@ Create a new exercise for a tutorial document.
 | type | string | Yes | Must be "quiz" |
 | data.question | string | Yes | The question |
 | data.options | string[] | Yes | 2-6 answer choices |
-| data.correctIndex | number | Yes | Index of correct answer (0-based) |
+| data.correctIndex | number | Yes | Index of correct answer (0-based), within `options` |
+| data.explanations | string[] | Yes | Why each option is right or wrong, one per option, in the same order |
+| data.code | object \| null | No | `{ language: string \| null, text: string }`, shown with the question |
+
+**Request Body (practice exercise):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| type | string | Yes | Must be "practice" |
+| data.prompt | string | Yes | What to do |
+| data.code | object \| null | No | Starter code, same shape as the quiz's |
+| data.result | string \| null | No | Expected result, shown on request |
+| data.resultImageUrl | string \| null | No | http(s) image of the expected result |
 
 **Example Request (code):**
 ```json
@@ -1513,6 +1527,18 @@ Create a new exercise for a tutorial document.
 
 ---
 
+### PATCH /api/v1/documents/:id/exercises/reorder
+
+Put a document's exercises in a new order.
+
+**Auth Required:** Yes (must be document owner)
+
+**Request Body:** `{ "ids": string[] }`, with every exercise of the document exactly once.
+
+**Error Codes:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
 ### PATCH /api/v1/exercises/:id
 
 Update an exercise.
@@ -1525,7 +1551,7 @@ Update an exercise.
 |-----------|------|-------------|
 | id | string | Exercise ID |
 
-**Request Body:** Same as POST, but all fields are optional. Uses discriminated union on `type`.
+**Request Body:** Same as POST, but `level` and the fields of `data` are optional; `null` clears an optional field. `type` is required and must be the exercise's own. The merged exercise must be valid.
 
 **Example Request:**
 ```json
@@ -1562,7 +1588,7 @@ Update an exercise.
 
 ### DELETE /api/v1/exercises/:id
 
-Delete an exercise.
+Delete an exercise and every answer given to it.
 
 **Auth Required:** Yes (must be document owner)
 
@@ -1611,6 +1637,12 @@ Submit an answer to an exercise.
 | type | string | Yes | Must be "quiz" |
 | answerIndex | number | Yes | Index of selected answer (0-based) |
 
+**Request Body (practice):** `{ "type": "practice" }` marks it as done and always answers `isCorrect: true`.
+
+A quiz answer also returns `explanation`: why the chosen option is right or wrong. Other types leave it out.
+
+The answer's `type` must match the exercise's.
+
 **Example Request (code):**
 ```json
 {
@@ -1624,6 +1656,7 @@ Submit an answer to an exercise.
 {
   "data": {
     "isCorrect": true,
+    "explanation": null,
     "attemptsCount": 3
   },
   "error": null,
@@ -1644,6 +1677,7 @@ Submit an answer to an exercise.
 {
   "data": {
     "isCorrect": false,
+    "explanation": "React takes a lowercase name for an HTML tag.",
     "attemptsCount": 2
   },
   "error": null,
