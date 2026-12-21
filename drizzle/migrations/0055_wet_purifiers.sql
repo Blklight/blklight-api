@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "project_sheet" jsonb;

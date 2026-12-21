@@ -1100,6 +1100,7 @@ Create a new document.
 | abstract | string | No | Max 500 chars |
 | content | object | No | TipTap JSON content |
 | coverImageUrl | string | No | Valid URL |
+| projectSheet | object \| null | No | Project fact sheet: `{ role?, year?, client?, tools?: string[] (≤12), status?: inProgress \| done \| paused, links?: { label, url }[] (≤6, http/https) }`. Unknown fields are refused; `null` clears it. Returned on the document (`GET /documents/:username/:slug`, `GET /documents/:id`) |
 | coverStyle | object \| null | No | How the cover is drawn (see Books note) |
 | face | `serif \| sans \| mono` | No | Book typeface (default `serif`) |
 | slug | string | No | Custom slug (lowercase alphanumeric with hyphens) |
@@ -1173,6 +1174,7 @@ Update a document.
 | abstract | string | No | Max 500 chars |
 | content | object | No | TipTap JSON content |
 | coverImageUrl | string | No | Valid URL |
+| projectSheet | object \| null | No | Project fact sheet: `{ role?, year?, client?, tools?: string[] (≤12), status?: inProgress \| done \| paused, links?: { label, url }[] (≤6, http/https) }`. Unknown fields are refused; `null` clears it. Returned on the document (`GET /documents/:username/:slug`, `GET /documents/:id`) |
 | type | string | No | Document type |
 | slug | string | No | Custom slug |
 | typography | string | No | sans, serif, or mono |

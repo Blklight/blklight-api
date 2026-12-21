@@ -235,6 +235,26 @@ describe('documents.service', () => {
     });
   });
 
+  describe('projectSheet', () => {
+    it('createDocument stores the fact sheet', async () => {
+      queueSelectResults([{ id: 'type1', name: 'project' }], [], [draftDocument], []);
+      await createDocument('author1', { title: 'Vitrine', type: 'project', projectSheet: { role: 'Design', tools: ['Figma'] } });
+      const [documentInsert] = h.txInsertValues as Array<Record<string, unknown>>;
+      expect(documentInsert.projectSheet).toEqual({ role: 'Design', tools: ['Figma'] });
+    });
+
+    it('updateDocument sets and clears the fact sheet only when sent', async () => {
+      queueSelectResults([publishedDocument], [publishedDocument], []);
+      await updateDocument('author1', 'doc1', { projectSheet: null });
+      expect((h.txUpdateSets[0] as Record<string, unknown>).projectSheet).toBeNull();
+
+      h.txUpdateSets.length = 0;
+      queueSelectResults([publishedDocument], [publishedDocument], []);
+      await updateDocument('author1', 'doc1', { title: 'Outro' });
+      expect(h.txUpdateSets[0]).not.toHaveProperty('projectSheet');
+    });
+  });
+
   describe('softDeleteDocument', () => {
     it('softDeleteDocument sets deleted_at', async () => {
       queueSelectResults([{ id: 'doc1', authorId: 'author1' }]);

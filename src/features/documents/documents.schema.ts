@@ -22,6 +22,8 @@ export const documents = pgTable('documents', {
   abstract: text('abstract'),
   content: jsonb('content'),
   coverImageUrl: text('cover_image_url'),
+  /** A project's fact sheet (role, year, client, tools, status, links); see projectSheetSchema. */
+  projectSheet: jsonb('project_sheet'),
   slug: text('slug').notNull(),
   authorship: jsonb('authorship'),
   publishedAt: timestamp('published_at'),
