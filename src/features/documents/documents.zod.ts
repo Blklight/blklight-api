@@ -1,6 +1,18 @@
 import { z } from 'zod';
 import { httpUrlSchema } from '../../utils/url';
 
+/** A project's fact sheet, beside its title. Every field is optional; an empty one is left out. */
+export const projectSheetSchema = z.object({
+  role: z.string().trim().max(80).optional(),
+  year: z.string().trim().max(20).optional(),
+  client: z.string().trim().max(80).optional(),
+  tools: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  status: z.enum(['inProgress', 'done', 'paused']).optional(),
+  links: z.array(z.object({ label: z.string().trim().min(1).max(60), url: httpUrlSchema() })).max(6).optional(),
+}).strict();
+
+export type ProjectSheet = z.infer<typeof projectSheetSchema>;
+
 const styleFields = {
   typography: z.enum(['sans', 'serif', 'mono', 'geometric']).optional(),
   paperStyle: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -17,6 +29,7 @@ export const createDocumentSchema = z.object({
   abstract: z.string().max(500).nullable().optional(),
   content: z.record(z.string(), z.unknown()).nullable().optional(),
   coverImageUrl: httpUrlSchema().nullable().optional(),
+  projectSheet: projectSheetSchema.nullable().optional(),
   type: z.string().min(1, 'Document type is required'),
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens').max(100).optional(),
   categoryId: z.string().cuid2().nullable().optional(),
@@ -29,6 +42,7 @@ export const updateDocumentSchema = z.object({
   abstract: z.string().max(500).nullable().optional(),
   content: z.record(z.string(), z.unknown()).nullable().optional(),
   coverImageUrl: httpUrlSchema().nullable().optional(),
+  projectSheet: projectSheetSchema.nullable().optional(),
   type: z.string().min(1).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens').max(100).optional(),
   ...styleFields,

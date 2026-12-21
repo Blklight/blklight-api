@@ -158,6 +158,7 @@ export interface DocumentFull {
   abstract: string | null;
   content: Record<string, unknown> | null;
   coverImageUrl: string | null;
+  projectSheet: Record<string, unknown> | null;
   slug: string;
   publishedAt: Date;
   updatedAt: Date;
@@ -460,6 +461,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
       abstract: documents.abstract,
       content: documents.content,
       coverImageUrl: documents.coverImageUrl,
+      projectSheet: documents.projectSheet,
       slug: documents.slug,
       publishedAt: documents.publishedAt,
       updatedAt: documents.updatedAt,
@@ -533,6 +535,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
     abstract: doc.abstract,
     content: doc.content as Record<string, unknown> | null,
     coverImageUrl: doc.coverImageUrl,
+    projectSheet: doc.projectSheet as Record<string, unknown> | null,
     slug: doc.slug,
     publishedAt: doc.publishedAt as Date,
     updatedAt: doc.updatedAt,

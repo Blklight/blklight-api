@@ -31,6 +31,7 @@ export interface DocumentWithStyle {
   abstract: string | null;
   content: Record<string, unknown> | null;
   coverImageUrl: string | null;
+  projectSheet: Record<string, unknown> | null;
   slug: string;
   authorship: Authorship | null;
   publishedAt: Date | null;
@@ -229,6 +230,7 @@ export async function createDocument(
       abstract: data.abstract ?? null,
       content: data.content ?? null,
       coverImageUrl: data.coverImageUrl ?? null,
+      projectSheet: data.projectSheet ?? null,
       slug,
       status: 'draft',
       organizationId,
@@ -309,6 +311,10 @@ export async function updateDocument(
 
   if (data.coverImageUrl !== undefined) {
     updates.coverImageUrl = data.coverImageUrl;
+  }
+
+  if (data.projectSheet !== undefined) {
+    updates.projectSheet = data.projectSheet;
   }
 
   if (data.type !== undefined) {
@@ -630,6 +636,7 @@ async function getDocumentById(documentId: string, authorId: string): Promise<Do
       abstract: documents.abstract,
       content: documents.content,
       coverImageUrl: documents.coverImageUrl,
+      projectSheet: documents.projectSheet,
       slug: documents.slug,
       authorship: documents.authorship,
       publishedAt: documents.publishedAt,
@@ -656,6 +663,7 @@ async function getDocumentById(documentId: string, authorId: string): Promise<Do
   return {
     ...doc,
     content: doc.content as Record<string, unknown> | null,
+    projectSheet: doc.projectSheet as Record<string, unknown> | null,
     authorship: doc.authorship as Authorship | null,
     organization: mapOrganization(
       doc.organizationId,
@@ -689,6 +697,7 @@ export async function getMyDocumentById(authorId: string, documentId: string): P
       abstract: documents.abstract,
       content: documents.content,
       coverImageUrl: documents.coverImageUrl,
+      projectSheet: documents.projectSheet,
       slug: documents.slug,
       authorship: documents.authorship,
       publishedAt: documents.publishedAt,
@@ -720,6 +729,7 @@ export async function getMyDocumentById(authorId: string, documentId: string): P
   return {
     ...doc,
     content: doc.content as Record<string, unknown> | null,
+    projectSheet: doc.projectSheet as Record<string, unknown> | null,
     authorship: doc.authorship as Authorship | null,
     organization: mapOrganization(
       doc.organizationId,
