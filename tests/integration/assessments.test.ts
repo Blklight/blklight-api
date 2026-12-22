@@ -241,6 +241,11 @@ describe('graded tutorials', () => {
     expect((await handIn(reader, id, ids, RIGHT)).statusCode).toBe(409);
 
     await daysGoBy(id, 8);
+    // Answered in the order the text gives them: what to improve comes in that order too.
+    const backwards = await ok<Status>(await handIn(other, id, [...ids].reverse(), []));
+    expect(backwards.result!.own!.improve.flatMap((i) => i.questions.map((q) => q.question))).toEqual([
+      'Q4?', 'Q1?', 'Q3?', 'Q2?', 'Q0?',
+    ]);
     expect((await ok<Status>(await api(reader, 'GET', `/api/v1/documents/${id}/assessment`))).retryAt).toBeNull();
     const second = await ok<Status & { attempt: { percent: number } }>(await handIn(reader, id, ids, []));
     expect(second.attempt.percent).toBe(0);
@@ -320,7 +325,7 @@ describe('passport', () => {
 
     await sql`UPDATE profiles SET is_private = true WHERE username = ${other.username}`;
     expect(await passport(null, other)).toEqual([]);
-    expect(await passport(other, other)).toHaveLength(1);
+    expect((await passport(other, other)).map((e) => e.documentId)).toContain(id);
     await sql`UPDATE profiles SET is_private = false WHERE username = ${other.username}`;
   });
 

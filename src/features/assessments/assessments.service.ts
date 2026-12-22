@@ -255,11 +255,16 @@ export async function submitAttempt(
   if (questions.length < MIN_QUESTIONS) {
     throw new ValidationError(`An assessment needs at least ${MIN_QUESTIONS} questions`);
   }
-  const given = new Map(answers.map((a) => [a.exerciseId, a.answer]));
   const changed = () => new ConflictError('The questions have changed. Load them again');
-  if (given.size !== answers.length || given.size !== questions.length) throw changed();
+  if (new Set(answers.map((a) => a.exerciseId)).size !== answers.length || answers.length !== questions.length) {
+    throw changed();
+  }
 
-  const graded = questions.map((exercise): GradedAnswer => {
+  // In the order handed in, which is the one the reader saw: the text decides it, and the API does not read the text.
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const graded = answers.map(({ exerciseId, answer }): GradedAnswer => {
+    const exercise = byId.get(exerciseId);
+    if (!exercise) throw changed();
     const data = exercise.data as {
       question: string;
       options: string[];
@@ -267,9 +272,8 @@ export async function submitAttempt(
       explanations?: string[];
       topic?: string | null;
     };
-    const answer = given.get(exercise.id);
-    const picked = answer === null ? -1 : data.options.indexOf(answer as string);
-    if (answer === undefined || (answer !== null && picked < 0)) throw changed();
+    const picked = answer === null ? -1 : data.options.indexOf(answer);
+    if (answer !== null && picked < 0) throw changed();
     return {
       question: data.question,
       topic: data.topic?.trim() || null,
