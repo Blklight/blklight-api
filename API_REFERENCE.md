@@ -316,6 +316,58 @@ Get the likes count for a document. If authenticated, also indicates whether the
 
 ---
 
+## Polls
+
+A poll is a `poll` node in a document's `content`, with `attrs: { id, question, options: [{ id, label }], multiple, closed }`. Only top-level nodes with a question and at least two written options (eight at most) count. Votes are kept apart, one per person and poll.
+
+### GET /api/v1/documents/:id/polls
+
+The document's polls with their results, in the text's order.
+
+**Auth Required:** No (optional)
+
+**Example Response (200):**
+```json
+{
+  "data": [
+    {
+      "pollId": "k3v9x2",
+      "closed": false,
+      "totalVotes": 21,
+      "myVote": ["a1"],
+      "counts": { "a1": 13, "b2": 8 }
+    }
+  ],
+  "error": null,
+  "message": "OK"
+}
+```
+
+**Notes:**
+- `counts` is `null` until the reader votes. The author always gets it, and everyone does once the poll is closed.
+- `totalVotes` is the number of people. With `multiple`, the counts can add up to more.
+- Votes only for options the author has removed do not count.
+- An invalid or expired token answers 401 instead of being read as a visitor.
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
+
+---
+
+### PUT /api/v1/documents/:id/polls/:pollId/vote
+
+Vote, or replace the vote already given. Returns the poll's result.
+
+**Auth Required:** Yes
+
+**Request Body:**
+```json
+{ "optionIds": ["a1"] }
+```
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND` (draft, hidden document or unknown poll), `VALIDATION_ERROR` (closed poll, unknown option, or several options in a single-choice poll)
+
+---
+
 ## Bookmarks
 
 ### POST /api/v1/documents/:id/bookmark
