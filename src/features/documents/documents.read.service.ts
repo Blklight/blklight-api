@@ -12,7 +12,7 @@ import { getFollowStatus } from '../follows/follows.service';
 import { follows } from '../follows/follows.schema';
 import { getDocumentTags } from '../tags/tags.service';
 import { getDocumentCategory } from '../categories/categories.service';
-import { getPublicExercises } from '../tutorial-exercises/tutorial-exercises.service';
+import { getExerciseLevels, getPublicExercises } from '../tutorial-exercises/tutorial-exercises.service';
 import {
   resolveOrganizationForViewer,
   getOrganizationByOrgname,
@@ -129,6 +129,8 @@ export interface DocumentCard {
     slug: string;
   }[];
   organization: OrganizationRef | null;
+  /** Distinct levels of a tutorial's exercises, in no order; empty without any. */
+  exerciseLevels: string[];
   /** Design preview for feed cards (public feed only for now); null without a style row. */
   style?: {
     typography: string;
@@ -381,6 +383,8 @@ async function runDocumentFeed(options: {
     tagsByDoc.set(row.documentId, existing);
   }
 
+  const levels = await getExerciseLevels(results.map((r) => r.id));
+
   const items: DocumentCard[] = results.map((r) => {
     const authorship = r.authorship as Authorship | null;
     return {
@@ -412,6 +416,7 @@ async function runDocumentFeed(options: {
         viewerProfileId,
         r.authorProfileId
       ),
+      exerciseLevels: levels.get(r.id) ?? [],
       style: r.styleTypography
         ? {
             typography: r.styleTypography,
@@ -681,6 +686,8 @@ export async function getAuthorPublicDocuments(
     results.pop();
   }
 
+  const levels = await getExerciseLevels(results.map((r) => r.id));
+
   const items: DocumentCard[] = await Promise.all(
     results.map(async (r) => {
       const authorship = r.authorship as Authorship | null;
@@ -715,6 +722,7 @@ export async function getAuthorPublicDocuments(
           viewerProfileId,
           r.authorProfileId
         ),
+        exerciseLevels: levels.get(r.id) ?? [],
         style: r.styleTypography
           ? {
               typography: r.styleTypography,

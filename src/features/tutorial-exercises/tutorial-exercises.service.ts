@@ -226,6 +226,26 @@ async function readableBy(documentId: string, profileId: string): Promise<string
   return (await canViewAuthor(doc.authorId, doc.authorIsPrivate, profileId)) ? doc.authorId : null;
 }
 
+/**
+ * How hard each document's exercises are, for its card. Only what the site shows counts, so `code` exercises are out.
+ * @param documentIds - The documents on the page
+ * @returns The distinct levels by document id; documents without exercises are absent
+ */
+export async function getExerciseLevels(documentIds: string[]): Promise<Map<string, string[]>> {
+  const levels = new Map<string, string[]>();
+  if (documentIds.length === 0) return levels;
+  const rows = await db
+    .selectDistinct({ documentId: tutorialExercises.documentId, level: tutorialExercises.level })
+    .from(tutorialExercises)
+    .where(
+      and(inArray(tutorialExercises.documentId, documentIds), inArray(tutorialExercises.type, ['quiz', 'practice']))
+    );
+  for (const { documentId, level } of rows) {
+    levels.set(documentId, [...(levels.get(documentId) ?? []), level]);
+  }
+  return levels;
+}
+
 async function orderedExercises(documentId: string): Promise<TutorialExercise[]> {
   return db
     .select()
@@ -379,4 +399,30 @@ export async function submitAnswer(
   await db.insert(exerciseSubmissions).values(newSubmission);
 
   return { isCorrect, attemptsCount: 1, ...feedback };
+}
+
+/**
+ * Take back a practice marked as done. Nothing to take back is not an error.
+ * @param profileId - The profile that marked it
+ * @param exerciseId - The exercise ID
+ * @throws NotFoundError if the exercise does not exist or its document is hidden from the profile
+ * @throws ValidationError if the exercise is not a practice: an answer once found stays found
+ */
+export async function clearSubmission(profileId: string, exerciseId: string): Promise<void> {
+  const [exercise] = await db
+    .select({ type: tutorialExercises.type, documentId: tutorialExercises.documentId })
+    .from(tutorialExercises)
+    .where(eq(tutorialExercises.id, exerciseId))
+    .limit(1);
+
+  if (!exercise || !(await readableBy(exercise.documentId, profileId))) {
+    throw new NotFoundError('Exercise not found');
+  }
+  if (exercise.type !== 'practice') {
+    throw new ValidationError('Only a practice can be unmarked');
+  }
+
+  await db
+    .delete(exerciseSubmissions)
+    .where(and(eq(exerciseSubmissions.profileId, profileId), eq(exerciseSubmissions.exerciseId, exerciseId)));
 }
