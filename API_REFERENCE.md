@@ -92,7 +92,7 @@ GET /api/v1/documents?limit=10&type=article&sort=recent
 }
 ```
 
-**Note:** The `cursor` value is base64-encoded JSON. Pass it as-is to the next request. Tutorial exercises are not included in feed items — only in full document reads. Cards carry `exerciseLevels`: the distinct levels of the tutorial's quizzes and practices (`beginner`, `intermediate`, `advanced`), in no order, empty without any. The author, organization, bookmark and following listings carry it too.
+**Note:** The `cursor` value is base64-encoded JSON. Pass it as-is to the next request. Tutorial exercises are not included in feed items — only in full document reads. Cards carry `exerciseLevels`: the distinct levels of the tutorial's quizzes and practices (`beginner`, `intermediate`, `advanced`), in no order, empty without any. `isAssessment` marks a graded tutorial, whose practices do not count for the levels. The author, organization, bookmark and following listings carry it too.
 
 **Error Codes:** `VALIDATION_ERROR`
 
@@ -365,6 +365,105 @@ Vote, or replace the vote already given. Returns the poll's result.
 ```
 
 **Error Codes:** `UNAUTHORIZED`, `NOT_FOUND` (draft, hidden document or unknown poll), `VALIDATION_ERROR` (closed poll, unknown option, or several options in a single-choice poll)
+
+---
+
+## Assessments
+
+A tutorial marked by its author as graded (`isAssessment` on the document and on cards). Its quizzes are answered all at once and worth a grade; its practices do not count. Questions weigh 1, 2 or 3 points by level, and `percent` is the share of points, rounded down. It takes at least 5 questions, and can be taken again 7 days after the last hand-in. A person's results form their passport.
+
+Every attempt keeps a copy of the questions, so later edits never change a grade.
+
+### PUT /api/v1/documents/:id/assessment
+
+Make a tutorial graded, or turn it back into practice.
+
+**Auth Required:** Yes (author)
+
+**Request Body:** `{ "enabled": true }`
+
+**Error Codes:** `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR` (not a tutorial), `CONFLICT` (a reader has already answered it)
+
+---
+
+### GET /api/v1/documents/:id/assessment
+
+Where the signed-in profile stands: `{ questions, minQuestions, retryAt, result }`. `result` is a passport entry or `null`; `retryAt` is `null` when it can be taken now.
+
+**Auth Required:** Yes
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND` (missing, hidden or not graded)
+
+---
+
+### POST /api/v1/documents/:id/assessment/attempts
+
+Hand in every answer. Each one carries the text of the option picked, or `null` when left blank, which counts as wrong. Returns the same as the GET plus `attempt.percent`, this attempt's grade.
+
+**Auth Required:** Yes
+
+**Request Body:**
+```json
+{ "answers": [{ "exerciseId": "k3v9", "answer": "useEffect" }, { "exerciseId": "p1x0", "answer": null }] }
+```
+
+**Error Codes:** `UNAUTHORIZED`, `FORBIDDEN` (the author), `NOT_FOUND`, `VALIDATION_ERROR` (fewer than 5 questions), `CONFLICT` (the questions changed since they were loaded, or it is too early to try again)
+
+---
+
+### GET /api/v1/profiles/:username/passport
+
+Graded tutorials by best attempt, last hand-in first. The owner gets all of them. Anyone else gets only the ones made public, without `own`, and not those of private authors or no longer published. A private profile answers an empty list to whoever cannot see it.
+
+**Auth Required:** No (optional)
+
+**Example Response (200):**
+```json
+{
+  "data": [
+    {
+      "documentId": "abc123",
+      "title": "React: state and effects",
+      "abstract": null,
+      "publishedAt": "2026-11-05T15:00:00.000Z",
+      "author": { "username": "bruno", "displayName": "Bruno Lima" },
+      "slug": "react-state-and-effects",
+      "percent": 88,
+      "submittedAt": "2026-12-20T15:00:00.000Z",
+      "attempts": 2,
+      "levels": ["beginner", "advanced"],
+      "questions": { "right": 6, "total": 7 },
+      "own": {
+        "isPublic": false,
+        "byLevel": [{ "level": "beginner", "right": 3, "total": 4 }],
+        "improve": [{ "topic": "Effects", "questions": [{ "question": "When does cleanup run?", "explanation": "..." }] }],
+        "retryAt": "2026-12-27T15:00:00.000Z"
+      }
+    }
+  ],
+  "error": null,
+  "message": "OK"
+}
+```
+
+**Notes:**
+- `slug` is `null` when the viewer can no longer read the tutorial; the title is then the one it had at the time.
+- `explanation` is about the option picked. The right answer is never given.
+- An invalid or expired token answers 401 instead of being read as a visitor.
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
+
+---
+
+### PATCH /api/v1/passport/:documentId
+
+Show one of your results on your public profile, or take it back.
+
+**Auth Required:** Yes
+
+**Request Body:** `{ "isPublic": true }`
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`
 
 ---
 
@@ -1445,7 +1544,7 @@ Delete a style template.
 
 ### GET /api/v1/documents/:id/exercises
 
-A tutorial document's exercises in the author's order (`position`). Each one has `level` (`beginner`, `intermediate`, `advanced`) and `solved`: whether the signed-in profile already got it right. The document's author also gets the answers; everyone else gets them stripped. Drafts and documents of private authors answer 404 to whoever cannot read them.
+A tutorial document's exercises in the author's order (`position`). Each one has `level` (`beginner`, `intermediate`, `advanced`) and `solved`: whether the signed-in profile already got it right. The document's author also gets the answers; everyone else gets them stripped. In a graded tutorial (see Assessments) a reader never gets them, `solved` is always `false`, and answers are refused one by one. Drafts and documents of private authors answer 404 to whoever cannot read them.
 
 **Auth Required:** Yes
 

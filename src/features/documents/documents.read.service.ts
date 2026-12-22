@@ -131,6 +131,8 @@ export interface DocumentCard {
   organization: OrganizationRef | null;
   /** Distinct levels of a tutorial's exercises, in no order; empty without any. */
   exerciseLevels: string[];
+  /** A tutorial worth a grade. */
+  isAssessment: boolean;
   /** Design preview for feed cards (public feed only for now); null without a style row. */
   style?: {
     typography: string;
@@ -165,6 +167,7 @@ export interface DocumentFull {
   publishedAt: Date;
   updatedAt: Date;
   typeName: string;
+  isAssessment: boolean;
   author: {
     username: string;
     displayName: string | null;
@@ -327,6 +330,7 @@ async function runDocumentFeed(options: {
       slug: documents.slug,
       publishedAt: documents.publishedAt,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       username: profiles.username,
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
@@ -417,6 +421,7 @@ async function runDocumentFeed(options: {
         r.authorProfileId
       ),
       exerciseLevels: levels.get(r.id) ?? [],
+      isAssessment: r.isAssessment,
       style: r.styleTypography
         ? {
             typography: r.styleTypography,
@@ -471,6 +476,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
       publishedAt: documents.publishedAt,
       updatedAt: documents.updatedAt,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       username: profiles.username,
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
@@ -545,6 +551,7 @@ export async function getPublicDocument(username: string, slug: string, profileI
     publishedAt: doc.publishedAt as Date,
     updatedAt: doc.updatedAt,
     typeName: doc.typeName,
+    isAssessment: doc.isAssessment,
     author: {
       username: doc.username,
       displayName: doc.displayName,
@@ -656,6 +663,7 @@ export async function getAuthorPublicDocuments(
       slug: documents.slug,
       publishedAt: documents.publishedAt,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       username: profiles.username,
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
@@ -723,6 +731,7 @@ export async function getAuthorPublicDocuments(
           r.authorProfileId
         ),
         exerciseLevels: levels.get(r.id) ?? [],
+        isAssessment: r.isAssessment,
         style: r.styleTypography
           ? {
               typography: r.styleTypography,

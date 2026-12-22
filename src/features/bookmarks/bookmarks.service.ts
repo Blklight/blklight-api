@@ -51,6 +51,7 @@ export async function getMyBookmarks(profileId: string, params: BookmarkParams):
       slug: documents.slug,
       publishedAt: documents.publishedAt,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       username: profiles.username,
       displayName: profiles.displayName,
       avatarUrl: profiles.avatarUrl,
@@ -119,6 +120,7 @@ export async function getMyBookmarks(profileId: string, params: BookmarkParams):
           r.authorProfileId
         ),
         exerciseLevels: levels.get(r.id) ?? [],
+        isAssessment: r.isAssessment,
       };
     })
   );

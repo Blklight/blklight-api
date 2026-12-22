@@ -106,6 +106,7 @@ export const DOCUMENT_CARD_SCHEMA = {
     tags: { type: 'array', items: TAG_REF_SCHEMA },
     organization: ORGANIZATION_REF_SCHEMA,
     exerciseLevels: { type: 'array', items: { type: 'string' } },
+    isAssessment: { type: 'boolean' },
     style: {
       type: ['object', 'null'],
       properties: {
@@ -146,6 +147,7 @@ const DOCUMENT_FULL_SCHEMA = {
     content: { type: ['object', 'null'], additionalProperties: true },
     coverImageUrl: { type: ['string', 'null'] },
     projectSheet: { type: ['object', 'null'], additionalProperties: true },
+    isAssessment: { type: 'boolean' },
     slug: { type: 'string' },
     publishedAt: { type: 'string' },
     updatedAt: { type: 'string' },
@@ -180,6 +182,7 @@ const DOCUMENT_WITH_STYLE_SCHEMA = {
     content: { type: ['object', 'null'], additionalProperties: true },
     coverImageUrl: { type: ['string', 'null'] },
     projectSheet: { type: ['object', 'null'], additionalProperties: true },
+    isAssessment: { type: 'boolean' },
     slug: { type: 'string' },
     authorship: AUTHORSHIP_SCHEMA,
     publishedAt: { type: ['string', 'null'] },

@@ -26,6 +26,7 @@ export interface DocumentWithStyle {
   authorId: string;
   typeId: string;
   typeName: string;
+  isAssessment: boolean;
   status: string;
   title: string;
   abstract: string | null;
@@ -631,6 +632,7 @@ async function getDocumentById(documentId: string, authorId: string): Promise<Do
       authorId: documents.authorId,
       typeId: documents.typeId,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       status: documents.status,
       title: documents.title,
       abstract: documents.abstract,
@@ -692,6 +694,7 @@ export async function getMyDocumentById(authorId: string, documentId: string): P
       authorId: documents.authorId,
       typeId: documents.typeId,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       status: documents.status,
       title: documents.title,
       abstract: documents.abstract,

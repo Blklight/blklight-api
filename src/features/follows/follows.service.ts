@@ -553,6 +553,7 @@ export async function getFollowingFeed(
       authorDisplayName: profiles.displayName,
       authorAvatarUrl: profiles.avatarUrl,
       typeName: documentTypes.name,
+      isAssessment: documents.isAssessment,
       likesCount: sql<number>`(SELECT COUNT(*) FROM ${documentLikes} WHERE document_id = ${documents.id})`,
       categoryId: documentCategories.categoryId,
       categoryName: categories.name,
@@ -635,6 +636,7 @@ export async function getFollowingFeed(
       doc.authorProfileId
     ),
     exerciseLevels: levels.get(doc.id) ?? [],
+    isAssessment: doc.isAssessment,
   }));
 
   const [totalResult] = await db

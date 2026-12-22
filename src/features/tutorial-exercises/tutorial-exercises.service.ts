@@ -1,4 +1,4 @@
-import { eq, and, isNull, asc, inArray, sql } from 'drizzle-orm';
+import { eq, and, or, isNull, asc, inArray, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '../../db/index';
 import { tutorialExercises, exerciseSubmissions, TutorialExercise } from './tutorial-exercises.schema';
@@ -213,7 +213,7 @@ export async function reorderExercises(authorId: string, documentId: string, ids
 }
 
 /** The document's author when the profile may read it; drafts and private authors stay hidden. */
-async function readableBy(documentId: string, profileId: string): Promise<string | null> {
+export async function readableBy(documentId: string, profileId: string): Promise<string | null> {
   const [doc] = await db
     .select({ status: documents.status, authorId: documents.authorId, authorIsPrivate: profiles.isPrivate })
     .from(documents)
@@ -237,13 +237,30 @@ export async function getExerciseLevels(documentIds: string[]): Promise<Map<stri
   const rows = await db
     .selectDistinct({ documentId: tutorialExercises.documentId, level: tutorialExercises.level })
     .from(tutorialExercises)
+    .innerJoin(documents, eq(tutorialExercises.documentId, documents.id))
     .where(
-      and(inArray(tutorialExercises.documentId, documentIds), inArray(tutorialExercises.type, ['quiz', 'practice']))
+      and(
+        inArray(tutorialExercises.documentId, documentIds),
+        // A graded tutorial shows no practice.
+        or(
+          eq(tutorialExercises.type, 'quiz'),
+          and(eq(tutorialExercises.type, 'practice'), eq(documents.isAssessment, false))
+        )
+      )
     );
   for (const { documentId, level } of rows) {
     levels.set(documentId, [...(levels.get(documentId) ?? []), level]);
   }
   return levels;
+}
+
+async function isAssessment(documentId: string): Promise<boolean> {
+  const [doc] = await db
+    .select({ isAssessment: documents.isAssessment })
+    .from(documents)
+    .where(eq(documents.id, documentId))
+    .limit(1);
+  return doc?.isAssessment ?? false;
 }
 
 async function orderedExercises(documentId: string): Promise<TutorialExercise[]> {
@@ -271,7 +288,7 @@ export async function getPublicExercises(documentId: string): Promise<TutorialEx
 
 /**
  * A document's exercises for a signed-in profile, each with whether that profile solved it. The author gets every
- * answer, and a reader those of what they solved.
+ * answer, and a reader those of what they solved. In a graded tutorial a reader never gets any.
  * @param documentId - The document ID
  * @param viewerProfileId - Profile reading the exercises; only the author can read a draft's
  * @returns Exercises in the author's order
@@ -286,6 +303,9 @@ export async function getExercises(
 
   const exercises = await orderedExercises(documentId);
   if (exercises.length === 0) return [];
+  if (authorId !== viewerProfileId && (await isAssessment(documentId))) {
+    return exercises.map((ex) => ({ ...withoutAnswer(ex), solved: false }));
+  }
   const submissions = await db
     .select({ exerciseId: exerciseSubmissions.exerciseId, attempts: exerciseSubmissions.attempts })
     .from(exerciseSubmissions)
@@ -314,7 +334,7 @@ export async function getExercises(
  * @param submission - The answer submission
  * @returns Result indicating if the answer is correct and attempt count
  * @throws NotFoundError if the exercise does not exist or its document is hidden from the profile
- * @throws ValidationError if the answer is for another type of exercise
+ * @throws ValidationError if the answer is for another type of exercise, or the tutorial is graded
  */
 export async function submitAnswer(
   profileId: string,
@@ -332,6 +352,9 @@ export async function submitAnswer(
   }
   if (submission.type !== exercise.type) {
     throw new ValidationError("The answer's type must match the exercise's");
+  }
+  if (await isAssessment(exercise.documentId)) {
+    throw new ValidationError('A graded tutorial is answered all at once');
   }
 
   const data = exercise.data as Record<string, unknown>;
