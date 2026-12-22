@@ -80,7 +80,8 @@ GET /api/v1/documents?limit=10&type=article&sort=recent
         "authorship": {
           "publicIdentifier": "PLT-xxxxxxxx.xxxxxxxx"
         },
-        "likesCount": 42
+        "likesCount": 42,
+        "exerciseLevels": []
       }
     ],
     "nextCursor": "eyJwdWJsaXNoZWRBdCI6IjIwMjQtMDItMTVUMTA6MDA6MDAuMDAwWiIsImlkIjoiZG9jMTIzYWJjLi4uIn0=",
@@ -91,7 +92,7 @@ GET /api/v1/documents?limit=10&type=article&sort=recent
 }
 ```
 
-**Note:** The `cursor` value is base64-encoded JSON. Pass it as-is to the next request. Tutorial exercises are not included in feed items — only in full document reads.
+**Note:** The `cursor` value is base64-encoded JSON. Pass it as-is to the next request. Tutorial exercises are not included in feed items — only in full document reads. Cards carry `exerciseLevels`: the distinct levels of the tutorial's quizzes and practices (`beginner`, `intermediate`, `advanced`), in no order, empty without any. The author, organization, bookmark and following listings carry it too.
 
 **Error Codes:** `VALIDATION_ERROR`
 
@@ -1684,6 +1685,25 @@ The answer's `type` must match the exercise's.
   },
   "error": null,
   "message": "Answer submitted"
+}
+```
+
+**Error Codes:** `UNAUTHORIZED`, `NOT_FOUND`, `VALIDATION_ERROR`
+
+---
+
+### DELETE /api/v1/exercises/:id/submission
+
+Unmark a practice the current profile marked as done. Answers 200 also when it was not marked. A quiz or code exercise answers 400: once solved, it stays solved.
+
+**Auth Required:** Yes
+
+**Example Response (200):**
+```json
+{
+  "data": null,
+  "error": null,
+  "message": "Practice unmarked"
 }
 ```
 

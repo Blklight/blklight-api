@@ -17,6 +17,7 @@ import { resolveProfileIdFromUserId } from '../../utils/profile';
 import { matchUsername } from '../../utils/username';
 import { encodeCursor, decodeCursor } from '../../utils/cursor';
 import { createId } from '@paralleldrive/cuid2';
+import { getExerciseLevels } from '../tutorial-exercises/tutorial-exercises.service';
 import type { DocumentCard } from '../documents/documents.service';
 
 export { resolveProfileIdFromUserId } from '../../utils/profile';
@@ -602,6 +603,8 @@ export async function getFollowingFeed(
     tagsByDoc.set(row.documentId, existing);
   }
 
+  const levels = await getExerciseLevels(items.map((i) => i.id));
+
   const documentCards: DocumentCard[] = items.map((doc) => ({
     id: doc.id,
     title: doc.title,
@@ -631,6 +634,7 @@ export async function getFollowingFeed(
       followerProfileId,
       doc.authorProfileId
     ),
+    exerciseLevels: levels.get(doc.id) ?? [],
   }));
 
   const [totalResult] = await db

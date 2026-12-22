@@ -9,6 +9,7 @@ import {
   getExercises,
   reorderExercises,
   submitAnswer,
+  clearSubmission,
 } from './tutorial-exercises.service';
 import { resolveProfileIdFromUserId } from '../../utils/profile';
 
@@ -265,6 +266,41 @@ export default async function tutorialExerciseRoutes(app: FastifyInstance) {
       data: result,
       error: null,
       message: 'Answer submitted',
+    });
+  });
+
+  app.delete('/exercises/:id/submission', {
+    config: { rateLimit: perUserRateLimit(20) },
+    schema: {
+      summary: 'Unmark a practice done by the current profile',
+      tags: ['tutorial-exercises'],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            data: { type: 'null' },
+            error: { type: 'null' },
+            message: { type: 'string' },
+          },
+        },
+      },
+    },
+  }, async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+    const profileId = await resolveProfileIdFromUserId(request.user.userId);
+
+    await clearSubmission(profileId, request.params.id);
+
+    reply.send({
+      data: null,
+      error: null,
+      message: 'Practice unmarked',
     });
   });
 }

@@ -8,6 +8,7 @@ import { NotFoundError } from '../../utils/errors';
 import { encodeCursor, decodeCursor } from '../../utils/cursor';
 import { getDocumentTags } from '../tags/tags.service';
 import { getDocumentCategory } from '../categories/categories.service';
+import { getExerciseLevels } from '../tutorial-exercises/tutorial-exercises.service';
 import { organizations } from '../organizations/organizations.schema';
 import { mapOrganization } from '../organizations/organizations.service';
 import type { DocumentCard, FeedResult } from '../documents/documents.service';
@@ -81,6 +82,8 @@ export async function getMyBookmarks(profileId: string, params: BookmarkParams):
     results.pop();
   }
 
+  const levels = await getExerciseLevels(results.map((r) => r.id));
+
   const items: DocumentCard[] = await Promise.all(
     results.map(async (r) => {
       const authorship = r.authorship as Authorship | null;
@@ -115,6 +118,7 @@ export async function getMyBookmarks(profileId: string, params: BookmarkParams):
           profileId,
           r.authorProfileId
         ),
+        exerciseLevels: levels.get(r.id) ?? [],
       };
     })
   );

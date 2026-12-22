@@ -251,4 +251,52 @@ describe('tutorial exercises', () => {
     expect(await sql`SELECT id FROM exercise_submissions WHERE exercise_id = ${id}`).toHaveLength(0);
     expect(await list(author, doc)).toEqual([]);
   });
+
+  it('unmarks only the practice of whoever asks', async () => {
+    const doc = await publishedDoc('desmarcar', 'tutorial');
+    const practice = await add(doc, PRACTICE);
+    const quiz = await add(doc, QUIZ);
+    const clear = (account: Account | null, id: string) =>
+      api(account, 'DELETE', `/api/v1/exercises/${id}/submission`);
+    await ok(await submit(intruder, practice.id, { type: 'practice' }));
+    await ok(await submit(author, practice.id, { type: 'practice' }));
+    await ok(await submit(intruder, quiz.id, { type: 'quiz', answerIndex: 1 }));
+
+    expect((await clear(null, practice.id)).statusCode).toBe(401);
+    await ok(await clear(intruder, practice.id));
+    await ok(await clear(intruder, practice.id));
+    expect((await clear(intruder, quiz.id)).statusCode).toBe(400);
+    expect((await clear(intruder, 'x')).statusCode).toBe(404);
+    expect((await list(intruder, doc)).map((e) => e.solved)).toEqual([false, true]);
+    expect((await list(author, doc)).map((e) => e.solved)).toEqual([true, false]);
+
+    const draft = await ok<{ id: string }>(
+      await api(author, 'POST', '/api/v1/documents', { title: `${PREFIX}rascunho dois`, type: 'tutorial' })
+    );
+    const inDraft = await add(draft.id, PRACTICE);
+    expect((await clear(intruder, inDraft.id)).statusCode).toBe(404);
+  });
+
+  it("puts the exercises' levels on every kind of card", async () => {
+    const doc = await publishedDoc('niveis', 'tutorial');
+    const plain = await publishedDoc('sem exercicios');
+    await add(doc, QUIZ);
+    await add(doc, QUIZ);
+    await add(doc, PRACTICE);
+    for (const id of [doc, plain]) await ok(await api(intruder, 'POST', `/api/v1/documents/${id}/bookmark`));
+    await ok(await api(intruder, 'POST', `/api/v1/profiles/${author.username}/follow`));
+
+    const urls = [
+      `/api/v1/documents?author=${author.username}&limit=50`,
+      `/api/v1/profiles/${author.username}/documents?limit=50`,
+      '/api/v1/bookmarks/me',
+      '/api/v1/feed/following?limit=50',
+    ];
+    for (const url of urls) {
+      const { items } = await ok<{ items: { id: string; exerciseLevels: string[] }[] }>(await api(intruder, 'GET', url));
+      const levels = (id: string) => items.find((item) => item.id === id)?.exerciseLevels.sort();
+      expect(levels(doc), url).toEqual(['beginner', 'intermediate']);
+      expect(levels(plain), url).toEqual([]);
+    }
+  });
 });
