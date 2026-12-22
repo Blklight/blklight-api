@@ -587,7 +587,9 @@ export async function getPublicDocument(username: string, slug: string, profileI
   };
 
   if (doc.typeName === 'tutorial') {
-    result.exercises = await getPublicExercises(doc.id);
+    const exercises = await getPublicExercises(doc.id);
+    // A graded tutorial is only its questions.
+    result.exercises = doc.isAssessment ? exercises.filter((e) => e.type === 'quiz') : exercises;
   }
 
   return result;

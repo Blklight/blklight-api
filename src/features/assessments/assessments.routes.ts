@@ -47,6 +47,7 @@ const ENTRY = {
 };
 
 const STATUS = {
+  isAuthor: { type: 'boolean' },
   questions: { type: 'integer' },
   minQuestions: { type: 'integer' },
   retryAt: NULLABLE_TEXT,

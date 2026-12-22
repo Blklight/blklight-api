@@ -370,7 +370,7 @@ Vote, or replace the vote already given. Returns the poll's result.
 
 ## Assessments
 
-A tutorial marked by its author as graded (`isAssessment` on the document and on cards). Its quizzes are answered all at once and worth a grade; its practices do not count. Questions weigh 1, 2 or 3 points by level, and `percent` is the share of points, rounded down. It takes at least 5 questions, and can be taken again 7 days after the last hand-in. A person's results form their passport.
+A tutorial marked by its author as graded (`isAssessment` on the document and on cards). Its quizzes are answered all at once and worth a grade; its practices do not count and are left out of the public document. Questions weigh 1, 2 or 3 points by level, and `percent` is the share of points, rounded down. It takes at least 5 questions, and can be taken again 7 days after the last hand-in. A person's results form their passport.
 
 Every attempt keeps a copy of the questions, so later edits never change a grade.
 
@@ -388,7 +388,7 @@ Make a tutorial graded, or turn it back into practice.
 
 ### GET /api/v1/documents/:id/assessment
 
-Where the signed-in profile stands: `{ questions, minQuestions, retryAt, result }`. `result` is a passport entry or `null`; `retryAt` is `null` when it can be taken now.
+Where the signed-in profile stands: `{ isAuthor, questions, minQuestions, retryAt, result }`. `result` is a passport entry or `null`; `retryAt` is `null` when it can be taken now.
 
 **Auth Required:** Yes
 
@@ -1631,6 +1631,7 @@ New exercises go to the end. `level` is optional for every type (default `beginn
 | data.options | string[] | Yes | 2-6 answer choices |
 | data.correctIndex | number | Yes | Index of correct answer (0-based), within `options` |
 | data.explanations | string[] | Yes | Why each option is right or wrong, one per option, in the same order |
+| data.topic | string \| null | No | What the question is about (60 characters), named among what to improve in a graded tutorial |
 | data.code | object \| null | No | `{ language: string \| null, text: string }`, shown with the question |
 
 **Request Body (practice exercise):**

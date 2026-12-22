@@ -42,6 +42,7 @@ export interface PassportEntry {
 }
 
 export interface AssessmentStatus {
+  isAuthor: boolean;
   questions: number;
   minQuestions: number;
   retryAt: Date | null;
@@ -215,6 +216,7 @@ export async function getAssessment(profileId: string, documentId: string): Prom
   }
   const [questions, [result]] = await Promise.all([questionsOf(documentId), entriesOf(profileId, profileId, documentId)]);
   return {
+    isAuthor: doc.authorId === profileId,
     questions: questions.length,
     minQuestions: MIN_QUESTIONS,
     retryAt: result?.own?.retryAt ?? null,

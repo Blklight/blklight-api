@@ -111,6 +111,7 @@ interface Entry {
   } | null;
 }
 interface Status {
+  isAuthor: boolean;
   questions: number;
   retryAt: string | null;
   result: Entry | null;
@@ -285,12 +286,17 @@ describe('graded tutorials', () => {
 
   it('is told apart in the document and on the cards', async () => {
     const { id } = await tutorial('etiqueta');
+    await ok(
+      await api(author, 'POST', `/api/v1/documents/${id}/exercises`, { type: 'practice', data: { prompt: 'Monte' } })
+    );
     const mine = await ok<{ isAssessment: boolean; slug: string }>(await api(author, 'GET', `/api/v1/documents/${id}`));
     expect(mine.isAssessment).toBe(true);
-    const full = await ok<{ isAssessment: boolean }>(
+    const full = await ok<{ isAssessment: boolean; exercises: { type: string }[] }>(
       await api(null, 'GET', `/api/v1/documents/${author.username}/${mine.slug}`)
     );
     expect(full.isAssessment).toBe(true);
+    expect(full.exercises.map((e) => e.type)).toEqual(Array(5).fill('quiz'));
+    expect((await ok<Status>(await api(author, 'GET', `/api/v1/documents/${id}/assessment`))).isAuthor).toBe(true);
     const feed = await ok<{ items: { id: string; isAssessment: boolean }[] }>(
       await api(null, 'GET', `/api/v1/documents?author=${author.username}&limit=50`)
     );
