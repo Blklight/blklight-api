@@ -30,6 +30,8 @@ const quizExerciseDataSchema = z.object({
   correctIndex: z.number().int().min(0),
   /** Why each option is right or wrong, in the order of `options`. */
   explanations: z.array(z.string().min(1).max(1000)).min(2).max(6),
+  /** What the question is about; a graded tutorial names it among what to improve. */
+  topic: nullableText(60).optional(),
   code: codeSnippetSchema,
 });
 

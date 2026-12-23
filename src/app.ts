@@ -24,6 +24,7 @@ import styleTemplateRoutes from './features/document-style-templates/document-st
 import tutorialExerciseRoutes from './features/tutorial-exercises/tutorial-exercises.routes';
 import likesRoutes from './features/likes/likes.routes';
 import pollRoutes from './features/polls/polls.routes';
+import assessmentRoutes from './features/assessments/assessments.routes';
 import bookmarksRoutes from './features/bookmarks/bookmarks.routes';
 import categoryRoutes from './features/categories/categories.routes';
 import tagRoutes from './features/tags/tags.routes';
@@ -281,6 +282,7 @@ export async function buildApp() {
   await app.register(tutorialExerciseRoutes, { prefix: '/api/v1' });
   await app.register(likesRoutes, { prefix: '/api/v1' });
   await app.register(pollRoutes, { prefix: '/api/v1' });
+  await app.register(assessmentRoutes, { prefix: '/api/v1' });
   await app.register(bookmarksRoutes, { prefix: '/api/v1' });
   await app.register(categoryRoutes, { prefix: '/api/v1/categories' });
   await app.register(tagRoutes, { prefix: '/api/v1/tags' });

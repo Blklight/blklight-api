@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, jsonb, unique, index } from 'drizzle-orm/pg-core';
+import { boolean, pgTable, text, timestamp, jsonb, unique, index } from 'drizzle-orm/pg-core';
 import { profiles } from '../profiles/profiles.schema';
 import { organizations } from '../organizations/organizations.schema';
 
@@ -24,6 +24,8 @@ export const documents = pgTable('documents', {
   coverImageUrl: text('cover_image_url'),
   /** A project's fact sheet (role, year, client, tools, status, links); see projectSheetSchema. */
   projectSheet: jsonb('project_sheet'),
+  /** A tutorial whose questions are worth a grade (features/assessments), instead of practice. */
+  isAssessment: boolean('is_assessment').default(false).notNull(),
   slug: text('slug').notNull(),
   authorship: jsonb('authorship'),
   publishedAt: timestamp('published_at'),
